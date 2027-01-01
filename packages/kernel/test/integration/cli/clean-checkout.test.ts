@@ -2,10 +2,11 @@ import { appendFile, chmod, mkdir, readdir, readFile, rm, symlink, utimes, write
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { COPY_EMAIL } from "../../../src/story/steps.ts";
 import { copyFolder, goneFrom, linesAbout, LIVE_NAME, liveRunIn, MARK, nameAuthor, pushOn, rawName, registerCommand, withCheckouts, writeRaw, type CheckoutWorld } from "../../support/clean-checkout.ts";
 import { hidingFilter, latin1File, processFilter } from "../../support/hiding-filter.ts";
 import { lock } from "../../support/locked-folders.ts";
-import { scriptedGit } from "../../support/origin-repo.ts";
+import { onCall, scriptedGit } from "../../support/origin-repo.ts";
 import { deadPid, output } from "../../support/schedule-guard.ts";
 import { exists, modeOf, snapshot } from "../../support/schedule-lease.ts";
 import { commitOnto } from "../../support/state-branch.ts";
@@ -72,6 +73,12 @@ const WORK: Readonly<Record<string, (folder: string, world: CheckoutWorld) => Pr
     await mkdir(join(folder, ".fx", "sync"), { recursive: true, mode: 0o700 });
     await writeFile(join(folder, ".fx", "sync", "steps.jsonl"), "{}\n");
     return ".fx/sync";
+  },
+  "a file that git could not copy, moved to .fx/discarded/": async (folder) => {
+    const moved = join(".fx", "discarded", "REQ-010-S-1", "20260101T000000000Z-0123456789ab");
+    await mkdir(join(folder, moved), { recursive: true });
+    await writeFile(join(folder, moved, "secret.txt"), "mine\n");
+    return `${moved}/secret.txt`;
   },
 };
 
@@ -284,6 +291,24 @@ describe("fx clean checkout --apply", () => {
         const folder = await world.clone(`spare-${String(index)}`);
         await expectKept(world, folder, await make(folder, world), why);
       }
+      // Every tip of the remote is fetched: only the copy can keep the checkout.
+      await git(["fetch", "-q", "origin"], world.repo.root);
+      const copies = await world.clone("spare-copies");
+      const ref = "refs/fx/discarded/REQ-010-S-1/20260101T000000000Z";
+      const made = await commitOnto(copies, "main", { "mine.txt": "mine\n" }, "discarded");
+      await git(["update-ref", ref, made], copies);
+      await expectKept(world, copies, new RegExp(`git update-ref -d <ref>.*${ref}`), "a copy of discarded files");
+      await git(["update-ref", "-d", ref], copies);
+      await expectKept(world, copies, new RegExp(made.slice(0, 7)), "a commit that no ref names and that is no copy");
+      await git(["prune", "--expire=now"], copies);
+      // What the reason says to do is enough, also for a copy that git has packed.
+      const copy = await git(["-c", "user.name=fx", "-c", `user.email=${COPY_EMAIL}`, "commit-tree", "main^{tree}", "-p", "main", "-m", "discarded"], copies);
+      await git(["update-ref", ref, copy], copies);
+      await git(["gc", "-q"], copies);
+      await git(["update-ref", "-d", ref], copies);
+      const removed = await fx(["clean", "checkout", copies, "--raw-to", world.rawTo, "--apply"], world.repo.root);
+      expect(removed.code, output(removed)).toBe(0);
+      expect(await exists(copies)).toBe(false);
       // The grafts of the current checkout make the commit look like a parent of the main branch of the remote.
       const { repo } = world;
       const folder = await world.clone("spare-grafts");
@@ -320,6 +345,10 @@ describe("fx clean checkout --apply", () => {
         await git(["remote", "set-url", "origin", url], repo.root);
         await expectKept(world, checkout, "origin", url, { HOME: world.parent });
       }
+      // A git that fails without a word still gives a reason.
+      await git(["remote", "set-url", "origin", repo.origin.bare], repo.root);
+      const wordless = await scriptedGit(join(world.parent, "wordless"), { before: onCall('*" ls-remote "*', "exit 3") });
+      await expectKept(world, home, "origin gives no answer: git ended with code 3", "a wordless ls-remote", wordless);
     });
   });
 

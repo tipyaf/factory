@@ -7,7 +7,8 @@ import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
 import { secretFingerprint } from "../../../src/check/secrets.ts";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { nextRunId } from "../../../src/measure/record.ts";
-import { ALLOW_FILE, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
+import { quote } from "../../../src/story/prompts.ts";
+import { ALLOW_FILE, GITHUB_SECRET, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
 import { removeSessionFolders } from "../../support/locked-folders.ts";
 import { FIXTURES, fakeClaude, git, jsonLines, PROJECT_FILES, STEPS, SUCCESS_OUTPUT, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 
@@ -65,6 +66,23 @@ describe("REQ-004/S-2 run an agent through headless Claude Code", () => {
     });
   });
 
+  it("REQ-025/S-2/AC-6 a failed run whose last text holds a secret records none of it", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const [start, end] = [GITHUB_SECRET.slice(0, 20), GITHUB_SECRET.slice(20)];
+      const held = [`the push failed with ${GITHUB_SECRET}`, `denied ${start}\u001b[0m${end}`, `denied ${start}\r\n${end}`, `${"x ".repeat(145)}${GITHUB_SECRET}`];
+      const failed = (result: string): FakeRun => ({ stream: [{ line: INIT }, { line: JSON.stringify({ ...JSON.parse(RESULT), is_error: true, terminal_reason: "max_turns", result }) }] });
+      const fake = await fakeClaude(join(root, "..", "fake"), [...held, "Read /Users/jane.doe/Dev/app/docs/a.md, then run /login"].map(failed));
+      Object.assign(process.env, fake.env);
+      for (let run = 0; run <= held.length; run += 1) expect(await runAgentOnce({ ...INPUT, root, workdir: root })).toMatchObject({ ok: true, status: "error" });
+      const records = await jsonLines(root, RUNS);
+      expect(records.map((record) => record["reason"])).toEqual([
+        ...held.map(() => ({ code: "max_turns", message: "[not shown: it holds a secret]" })),
+        { code: "max_turns", message: "Read a.md, then run /login" },
+      ]);
+      expect(await readFile(join(root, RUNS), "utf8")).not.toContain(start.slice(0, 8));
+    });
+  });
+
   it("REQ-004/S-2/AC-4 another Claude Code version stops before the run", async () => {
     await withStoryRepo(async ({ root }) => {
       const fake = await fakeClaude(join(root, "..", "fake"), [{}], "9.9.9");
@@ -87,11 +105,11 @@ describe("REQ-057/S-1 no secret reaches the engine", () => {
     await withStoryRepo(async ({ root }) => {
       const fake = await fakeClaude(join(root, "..", "fake"), [{}]);
       Object.assign(process.env, fake.env, { GH_TOKEN: PLAIN_VALUE });
-      const input = { ...INPUT, prompt: `Use ${PLAIN_VALUE}, then ${PLAIN_VALUE} again.`, playbook: `Publish with ${NPM_SECRET}.\nOr ${OTHER_NPM} and ${NPM_SECRET}.` };
+      const input = { ...INPUT, prompt: `Use ${PLAIN_VALUE}, then ${PLAIN_VALUE} again.\n${quote("a.md", `see ${PLAIN_VALUE}`)}`, playbook: `Publish with ${NPM_SECRET}.\nOr ${OTHER_NPM} and ${NPM_SECRET}.` };
       const result = await runAgentOnce({ ...input, root, workdir: root });
       expect(result).toMatchObject({ ok: true, status: "success" });
 
-      expect(await fake.prompts()).toEqual(["Use [masked:GH_TOKEN], then [masked:GH_TOKEN] again."]);
+      expect(await fake.prompts()).toEqual([`Use [masked:GH_TOKEN], then [masked:GH_TOKEN] again.\n${quote("a.md", "see [masked:GH_TOKEN]")}`]);
       const [call] = (await fake.calls()).filter((item) => "prompt" in item);
       expect(call?.["args"]).toContain("Publish with [masked:npm-token].\nOr [masked:npm-token] and [masked:npm-token].");
 

@@ -80,18 +80,20 @@ async function identityOf(root: string, commit: string): Promise<CommitIdentity 
 
 /**
  * The record of one adoption; undefined when the commit does not prove it, "unrecorded" when only the kernel's
- * `committing` record could, and there is none.
+ * `committing` record could, and there is none. A green without it is proven by checks run on the tip: under another
+ * commit it is "unrecorded" too, never passed over.
  */
 async function recordOf(context: StoryContext, clock: Clock, adoption: Adoption, made: StepRecord | undefined): Promise<StepRecord | "unrecorded" | undefined> {
   const { target, config } = context;
   const { commit } = adoption;
   const base = { level: config.level, target };
   if (adoption.step === "green") {
+    if (made === undefined && (await gitOk(["rev-parse", `refs/heads/${context.names.storyBranch}`], context.root)) !== commit) return "unrecorded";
     const skipped = made === undefined ? await greenHolds(context, clock, commit) : (made.skipped ?? []);
     return skipped === undefined ? undefined : { at: clock(), ...base, step: "green", ...skippedField(skipped) };
   }
   // A round without its record is left to the fix step, which takes it back.
-  if (adoption.step === "review_red" && (made === undefined || !((await checkedOut(context, clock, commit)) && (await roundHolds(context, commit))))) return undefined;
+  if (adoption.step === "review_red" && (made === undefined || !((await checkedOut(context, clock, commit)) && (await roundHolds(context, clock, commit))))) return undefined;
   if (made === undefined) return "unrecorded";
   const files = await committedTests(context, commit);
   if (files === undefined) return undefined;

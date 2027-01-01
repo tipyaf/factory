@@ -112,6 +112,16 @@ describe("REQ-041/S-3 the story cap counts the build runs of the current attempt
     const request = checkCostCaps(ATTEMPTS, "REQ-010/S-1", caps(2, 7), STARTS);
     expect(request).toMatchObject({ story: 1, request: 7.5, reached: "request" });
     expect(request.problem?.code).toBe("COST_CAP_REACHED");
+    // Once landed, only the verifier of an amendment passes the story cap; a fix round after the landing does not.
+    const landed: readonly StepRecord[] = [...STARTS, { at: "2026-12-07T12:00:00.000Z", level: "L0", target: "REQ-010/S-1", step: "landed" }];
+    const reached = (step: string, steps: readonly StepRecord[], request = 100): string | null =>
+      checkCostCaps(ATTEMPTS, "REQ-010/S-1", caps(1, request), steps, step).reached;
+    expect([reached("verify", landed), reached("acceptance_fix", landed), reached("verify", STARTS), reached("verify", landed, 7)]).toEqual([
+      null,
+      "story",
+      "story",
+      "request",
+    ]);
   });
 
   it("REQ-041/S-3/AC-1 without step records every non-verify run of the target counts", () => {

@@ -352,7 +352,7 @@ Two optional keys of a component of `.factory/project.yaml` say what it shows. T
 
 ## State records (L0–L2)
 
-JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`, `amendments.jsonl` (`fx spec amend`), `corrections.jsonl` (`fx story correct`) and `questions.jsonl` (the question inbox). Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. `questions.jsonl` holds two kinds of line, told apart by a `record` key, `question` or `answer`; an answer names its question by `id` and carries no target. The other files hold one kind each and have no `record` key. Records are never rewritten; the current state of a story is the last record per target. The target `factory` names no request: the `context_tuned` records (ADR-0070) use it, and the "last record per target" rule applies to story steps only.
+JSON Lines, append-only, eight kinds: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`, `amendments.jsonl` (`fx spec amend`), `corrections.jsonl` (`fx story correct`), `times.jsonl` and `questions.jsonl` (the question inbox). Today each kind is one file of `state/`; with REQ-084 the records of a request are in `state/<REQ-n>/<kind>.jsonl`, those whose target names no request (`factory`, or a wave `W<n>`) stay in `state/<kind>.jsonl`, and a `landed` record names its `commit` ([ADR-0074](../decisions/ADR-0074-one-state-folder-per-request.md)). Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. `questions.jsonl` holds two kinds of line, told apart by a `record` key, `question` or `answer`; an answer names its question by `id` and carries no target. The other files hold one kind each and have no `record` key. Records are never rewritten; the current state of a story is the last record per target. The target `factory` names no request: the `context_tuned` records (ADR-0070) use it, and the "last record per target" rule applies to story steps only.
 
 Two fields come from REQ-056:
 
@@ -360,6 +360,8 @@ Two fields come from REQ-056:
 - `actor`, `user` or `orchestrator`, in every new record of `overrides.jsonl`, `corrections.jsonl` and `amendments.jsonl`: who declared the decision with `FX_ACTOR`. It stands next to `by`, which is `git config user.name`. Older records may have none and stay valid.
 
 One field comes from REQ-057: `warnings`, in a record of `gates.jsonl`, present only when not empty. It has the form of `problems` and never changes `result`.
+
+One field comes from REQ-081: `reuse`, in the `build` record of `gates.jsonl` that a landing writes. It is `{ "reused": true, "checked_at", "identity" }` when the landing used the results of the last checks of the process, those of the green step, a fix round or an adoption (`checked_at` is when they ended, `identity` the sha256 of what they read), else `{ "reused": false, "differs" }`, where `differs` is the part of the content that changed, `none_kept` or `unreadable`. Nothing reads it to decide anything.
 
 Two fields come from REQ-072, both present only when there is something to say:
 
@@ -420,6 +422,15 @@ data_ceiling: internal      # public | internal | confidential | restricted (ADR
 
 Required sections, in this order: `Mission`, `Inputs`, `Steps`, `Outputs`, `Never`. Other `##` sections may follow them.
 
+### An order between two actions
+
+An order between two actions of an agent is guaranteed by code, never by a sentence of a playbook or of a prompt. A model may ask for two calls in one message although the second depends on the first: the second is then refused, or judges what was not read, and the run still ends on a success. Two ways hold:
+
+- **The second input comes late**: the script gives it only once the first action is recorded. The reviewer of a pull request gets the description of the author after it wrote its guarantees.
+- **The result is checked**: the script reads the event log or the file after the run, and refuses what the order did not produce. The review of a story over the limit of its prompt needs the reading of each file left out (`REVIEW_UNREAD`).
+
+A call that only names a file counts when the log holds its result, without an error. What a call displayed counts for the file that it opened, never for another file that holds the same line. `fx review check` is wider on both points: a changed line of the pull request counts whatever call gave it back, one that ended on an error included, since `cat a b` shows `a` when `b` is absent. A test of such an order has two cases: two calls in one message, and a refused call before the success. The sentence may stay: it helps the agent, it proves nothing.
+
 ## Agent output files (from W1, ADR-0064)
 
 A structured output is one YAML file under `.fx/` in the agent's working folder (git-ignored). The script reads it after the run, validates it, records it, and deletes it. Every file carries `format: 1`; unknown keys are refused.
@@ -449,7 +460,9 @@ reason: The AC says the reason is trimmed; the test was wrong.
 ```yaml
 format: 1
 findings:
-  - title: Retry accepts a reason of spaces only
+  - title: Retry accepts a reason of spaces only   # one line, at most 1000 characters
+    detail: |                           # optional, at most 2000 characters: why it is wrong, what is expected
+      The reason is not trimmed before its length is checked; 10 spaces must be refused.
     severity: high                      # high | medium | low
     criterion: REQ-006/S-2/AC-2         # the AC the bug breaks, and/or
     rule: CODE-002                      # the rule it breaks

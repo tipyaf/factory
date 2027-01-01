@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { SAST_TIME_LIMIT_MS } from "../../../src/check/sast.ts";
 import { CI_CHECKS, CODE_CHECKS, findReviews } from "../../../../../scripts/merge.ts";
 import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
@@ -102,12 +103,13 @@ interface Fixture {
  * A kernel whose exit check prints `exit`, and whose `check scope --base <commit>` calls a change under packages/ code.
  * Its `review gate` says what the file `gate` of FX_REVIEW_RECORDS holds, else closed, with the exit code of the file
  * `code`; it refuses another folder than its own clone, a clone whose origin/main holds the head, and one that lacks the
- * head or the branch review-set.
+ * head or the branch review-set. Its `check sast` reads the folder it runs in, and finds a file unsafe.ts under packages/;
+ * when FAKE_LATER names a folder, its files become the answers of the fake `gh` while the scan runs.
  */
 function kernel(exit: string): string {
   return [
     'import { spawnSync } from "node:child_process";',
-    'import { existsSync, readFileSync } from "node:fs";',
+    'import { cpSync, existsSync, readFileSync } from "node:fs";',
     'import { fileURLToPath } from "node:url";',
     "const [command, action, flag, base, last, head] = process.argv.slice(2);",
     'const git = (...args) => spawnSync("git", args).status === 0;',
@@ -119,7 +121,12 @@ function kernel(exit: string): string {
     '  process.stdout.write(sound ? kept("gate", "REVIEW GATE closed not measured\\n") : "REVIEW GATE refused the clone is not ready\\n");',
     '  process.exitCode = Number(kept("code", "1"));',
     "} else",
-    'if (command === "check") {',
+    'if (command === "check" && action === "sast") {',
+    '  if (process.env.FAKE_LATER) cpSync(process.env.FAKE_LATER, process.env.FAKE_ANSWERS, { recursive: true });',
+    '  const found = existsSync("packages/kernel/src/unsafe.ts");',
+    '  process.stdout.write(found ? "unsafe.ts SAST_FINDING\\n1 problems in 1 files, 0 accepted\\n" : "0 problems in 1 files, 0 accepted\\n");',
+    '  process.exitCode = found ? 1 : 0;',
+    '} else if (command === "check") {',
     '  const changed = spawnSync("git", ["diff", "--name-only", base, "HEAD"], { encoding: "utf8" }).stdout;',
     '  const known = action === "scope" && flag === "--base" && changed !== "";',
     '  if (known) process.stdout.write(JSON.stringify({ kind: changed.includes("packages/") ? "code" : "document" }));',
@@ -270,6 +277,73 @@ describe("scripts/merge.ts", () => {
     expect(git(clone, "status", "--porcelain")).toBe("");
   });
 
+  it("refuses a code pull request whose head the SAST scan does not pass, and scans the result of the merge, not the read clone", () => {
+    const { parent, work, merge, env } = fixture();
+    const head = commit(work, { "packages/kernel/src/unsafe.ts": "export const x = 1;\n" });
+    git(work, "push", "-q", "origin", `HEAD:refs/pull/${PULL}/head`);
+    const waited = join(parent, "sast-timeout");
+    // Notes how long the script waits for the scan.
+    const spy = write(
+      join(parent, "spy.mjs"),
+      [
+        'import childProcess from "node:child_process";',
+        'import { writeFileSync } from "node:fs";',
+        'import { syncBuiltinESMExports } from "node:module";',
+        "const { execFile } = childProcess;",
+        "childProcess.execFile = (command, args, options, done) => {",
+        `  if (args.includes("sast")) writeFileSync(${JSON.stringify(waited)}, String(options.timeout));`,
+        "  return execFile(command, args, options, done);",
+        "};",
+        "syncBuiltinESMExports();",
+        "",
+      ].join("\n"),
+    );
+    const result = exec(process.execPath, ["--import", spy, merge, PULL, head], env);
+    expect(result.out).toContain("- fx check sast on the head: unsafe.ts SAST_FINDING");
+    expect(result.code).toBe(1);
+    // The check ends itself at its time limit, and has to be heard.
+    expect(Number(readFileSync(waited, "utf8"))).toBeGreaterThan(SAST_TIME_LIMIT_MS);
+  });
+
+  it("scans with the kernel of main, not with the one the pull request brings", () => {
+    const { work, merge, env } = fixture();
+    const own = 'process.stdout.write("0 problems in 1 files, 0 accepted\\n");\n';
+    const head = commit(work, { "packages/kernel/src/unsafe.ts": "export const x = 1;\n", "packages/kernel/src/cli/main.ts": own });
+    git(work, "push", "-q", "origin", `HEAD:refs/pull/${PULL}/head`);
+    const result = exec(process.execPath, [merge, PULL, head], env);
+    expect(result.out).toContain("- fx check sast on the head: unsafe.ts SAST_FINDING");
+    expect(result.code).toBe(1);
+  });
+
+  it("judges a code pull request by what GitHub says once the scan has ended", () => {
+    const { parent, work, merge, env } = fixture();
+    const head = commit(work, { "packages/kernel/src/x.ts": "export const x = 1;\n" });
+    git(work, "push", "-q", "origin", `HEAD:refs/pull/${PULL}/head`);
+    const answers = join(parent, "bin", "answers");
+    const later = join(parent, "later");
+    const view = (gate: string): string =>
+      JSON.stringify({ headRefOid: head, state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 3, statusCheckRollup: [{ context: "factory-box/gate", state: gate }] });
+    write(join(answers, "view"), view("SUCCESS"));
+    write(join(answers, "analyses"), "/language:actions\n/language:javascript-typescript\n");
+    write(join(answers, "alerts"), "");
+    write(join(later, "view"), view("FAILURE"));
+    write(join(later, "alerts"), "#5 packages/kernel/src/x.ts\n");
+    write(join(later, "behind"), "1\n");
+    const result = exec(process.execPath, [merge, PULL, head], { ...env, FAKE_LATER: later, FAKE_ANSWERS: answers });
+    expect(result.out).toContain("- check factory-box/gate=FAILURE");
+    expect(result.out).toContain("- open CodeQL alerts: #5 packages/kernel/src/x.ts");
+    expect(result.out).toContain("- head is behind main by 1 (");
+    expect(result.code).toBe(1);
+  });
+
+  it.each(["packages/kernel/sast/rules.yaml", "packages/kernel/package.json"])("refuses when the read clone is behind main on %s, which the SAST scan reads", (path) => {
+    const { work, head, merge, env } = fixture();
+    git(work, "switch", "-q", "main");
+    commit(work, { [path]: "{}\n" });
+    git(work, "push", "-q", "origin", "main");
+    expect(exec(process.execPath, [merge, PULL, head], env).out).toContain("the read clone is not the code main has now");
+  });
+
   it("judges a pull request by the table of main, also one that changes the table or was cut before main changed it", () => {
     const { work, clone, head, merge, env } = fixture();
     const main = join(repoRoot, "packages", "kernel", "src", "cli", "main.ts");
@@ -278,7 +352,7 @@ describe("scripts/merge.ts", () => {
       'import { spawnSync } from "node:child_process";',
       "const args = process.argv.slice(2);",
       'if (args[0] === "review") process.stdout.write("REVIEW GATE closed not measured\\n");',
-      `else if (args[0] === "check") process.stdout.write(spawnSync(process.execPath, [${JSON.stringify(main)}, ...args], { encoding: "utf8" }).stdout);`,
+      `else if (args[0] === "check" && args[1] === "scope") process.stdout.write(spawnSync(process.execPath, [${JSON.stringify(main)}, ...args], { encoding: "utf8" }).stdout);`,
       'else process.stdout.write("exit check: 0 problems\\n");',
       "",
     ].join("\n");

@@ -4,6 +4,9 @@
 - Written 2026-12-13, on `main` at `d842ec4`. W3 to W5 are outlines ([03-waves.md](../bootstrap/03-waves.md)): the lot names in the "Lots" column are the outline's areas, not specified lots. The plan of each wave maps them to its real lots.
 - Amended 2026-12-23 (user need UN-34): SEC-031 extended and SEC-070 added for installs on another machine, from [ADR-0072](../decisions/ADR-0072-installs-on-another-machine.md) (proposed).
 - Amended 2026-12-23 (checkpoint A1; rulings in [03-waves.md](../bootstrap/03-waves.md#w3--core)): SEC-021, SEC-052 and SEC-060, and the lots of the items that leave W3. "Switch lot" is the switch of authority to the database.
+- Amended 2026-12-30 (ruling on the plan of W4): the switch goes to W5, and its W4 items go to lot 4.5 (secrets, audit trail, encrypted backup).
+- Amended 2026-12-30 (user): SEC-091 has one dated exception, in [Exceptions](#exceptions).
+- Amended 2026-12-31 (user): a USER item always waits for the user's yes before the merge ([ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md#amendments)), and a risk that they validated by name is a choice, not a defect; that the accepted risk of SEC-091 is one is our reading ([ADR-0079](../decisions/ADR-0079-no-legacy.md#explanations-of-ours)).
 - If an item becomes an executable rule (ADR-0022), the rule file keeps the same id (for example `.factory/rules/SEC-001.md`).
 - Ids are grouped by section (secrets 001–019, database 020–039, authentication 040–059, API and web 060–074, SSE and push 075–088, Runner and agents 089–109, supply chain 110–129, logging and audit 130–149, process 150–); gaps are reserved for later items of the same section. An id is never reused for another requirement.
 
@@ -11,7 +14,7 @@ How an item is proved:
 - **AC**: an acceptance criterion of the lot's story, with a test.
 - **CHECK**: an automated check (an `fx check`, a lint rule, a CI step, a profile rule) that fails the build; the story that adds it proves it with a test.
 - **REVIEW**: an item of the specs review or of the human PR review, cited by id in the review.
-- **USER**: a setting or a confirmation only the user can make; recorded (audit event or review note).
+- **USER**: a setting or a confirmation only the user can make; recorded (audit event or review note). It always waits for the user's yes before the merge (user, 2026-12-31; [ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md#amendments)).
 
 ## 1. Secrets (ADR-0068 section 1)
 
@@ -19,11 +22,11 @@ How an item is proved:
 |---|---|---|---|
 | SEC-001 | `fx check secrets` scans a given input (staged diff, story diff as a profile rule, state records before the landing commit, PR body before posting, prompt before the engine call, whole tree) with high-confidence patterns and exact-match canaries of every secret value the loader knows; reports the variable name or pattern id and a SHA-256 fingerprint, never the value; accepted false positives only in `.factory/security/secret-scan-allow.yaml` with reason and expiry; no `fx gate override` of a finding | CHECK + AC | 3.0 (patterns); canaries with the loader (SEC-003) |
 | SEC-002 | `.gitignore` ignores `.env`, `.env.*` and `*.env` except `.env.example`; every Docker build context has a `.dockerignore` with the same entries | CHECK | 3.0; any lot adding a Dockerfile |
-| SEC-003 | One config loader with a typed schema of every variable; fails closed at start on: missing or malformed value, placeholder or known default value, unknown variable, file mode wider than `0600` or directory wider than `0700`, file inside a git working tree; the message names the variable and the rule, never the value | AC (one test per refusal) | first lot that brings a secret |
-| SEC-004 | The loader does not copy secrets into `process.env`; secrets are a `Secret` type printing `[redacted:<NAME>]` through `toString`, `toJSON` and `util.inspect`; a lint rule allows `reveal()` only in allowlisted modules | AC + CHECK | first lot that brings a secret |
-| SEC-005 | No secret variable name starts with `FX_`, because `agentEnv` passes every `FX_*` variable except `FX_ACTOR` to agents (the loader refuses such a schema); a test runs `agentEnv` and `proofEnv` over a loader-populated environment and finds no secret | AC | first lot that brings a secret |
-| SEC-006 | `.env.example` is committed with every variable, a placeholder, the command that generates it and its rotation cadence; a test checks it matches the loader schema and holds no real-looking value | CHECK | first lot that brings a secret; every lot adding a variable |
-| SEC-007 | Default secret files are `~/.config/factory/factory.env` and `~/.config/factory/db-admin.env` (overridable with `FACTORY_ENV_FILE`), outside every repository and worktree | AC | first lot that brings a secret |
+| SEC-003 | One config loader with a typed schema of every variable; fails closed at start on: missing or malformed value, placeholder or known default value, unknown variable, file mode wider than `0600` or directory wider than `0700`, file inside a git working tree; the message names the variable and the rule, never the value | AC (one test per refusal) | 4.5 |
+| SEC-004 | The loader does not copy secrets into `process.env`; secrets are a `Secret` type printing `[redacted:<NAME>]` through `toString`, `toJSON` and `util.inspect`; a lint rule allows `reveal()` only in allowlisted modules | AC + CHECK | 4.5 |
+| SEC-005 | No secret variable name starts with `FX_`, because `agentEnv` passes every `FX_*` variable except `FX_ACTOR` to agents (the loader refuses such a schema); a test runs `agentEnv` and `proofEnv` over a loader-populated environment and finds no secret | AC | 4.5 |
+| SEC-006 | `.env.example` is committed with every variable, a placeholder, the command that generates it and its rotation cadence; a test checks it matches the loader schema and holds no real-looking value | CHECK | 4.5; every lot adding a variable |
+| SEC-007 | Default secret files are `~/.config/factory/factory.env` and `~/.config/factory/db-admin.env` (overridable with `FACTORY_ENV_FILE`), outside every repository and worktree | AC | 4.5 |
 | SEC-008 | A pre-commit hook running `fx check secrets --staged` is installed by `pnpm install` (`prepare` sets `core.hooksPath`) | AC | 3.0 |
 | SEC-009 | CI runs an independent secret scanner (pinned by version and checksum, or an action pinned by SHA) over the full history (`fetch-depth: 0`) and `fx check secrets` over the tree, on every PR and on `main` | CHECK | 3.0 |
 | SEC-010 | One-off scan of the whole existing history; the result (counts and fingerprints, no values) is recorded in the lot's PR; any finding follows the leak procedure | REVIEW | 3.0 |
@@ -31,7 +34,7 @@ How an item is proved:
 | SEC-012 | A secret found in a prompt is masked before sending (ADR-0027) and raises a security finding (inbox and audit event) | AC | 3.0 (scan); W3 Runner (Runner path) |
 | SEC-013 | `fx request pr` scans the PR title and body and refuses to post on a finding | AC | 3.0 |
 | SEC-014 | `docs/security/secrets-runbook.md`: the rotation table, the leak procedure (revoke first, check logs, remove, record, regress) and the incident file template `docs/security/incidents/<date>-<slug>.md` | REVIEW | 3.0 |
-| SEC-015 | Every rotation writes an audit event (name, key version); the inbox reminds the user when a secret's last rotation is older than its cadence | AC | audit table's lot (event); W4 inbox (reminder) |
+| SEC-015 | Every rotation writes an audit event (name, key version); the inbox reminds the user when a secret's last rotation is older than its cadence | AC | 4.5 (event); W4 inbox (reminder) |
 | SEC-016 | No secret in compose files, Dockerfiles, build arguments or image layers; secrets injected at run time (`env_file` or Docker secrets files); the compose file requires them with `${VAR:?}` | CHECK + REVIEW | W5 deployment |
 
 ## 2. Database (section 2)
@@ -50,7 +53,7 @@ How an item is proved:
 | SEC-029 | Superuser and migration passwords only in `db-admin.env`, read only by the database scripts; the core's schema does not contain them | AC | W5 deployment (Postgres) |
 | SEC-030 | Dedicated schema; `REVOKE ALL ON DATABASE … FROM PUBLIC`; no `CREATE` for `PUBLIC` on any schema; extensions from an allowlist | AC | W5 deployment (Postgres) |
 | SEC-031 | Row-level security (`ENABLE` and `FORCE`) on every tenant-scoped table as soon as a second tenant exists; and, for an install on another machine (UN-34, ADR-0072, proposed), on every table that holds project or company data, with a role without `BYPASSRLS`, the scope set per transaction and a test that tries to read across it | REVIEW | any lot introducing a second tenant (W6); W5 deployment |
-| SEC-032 | Daily backups encrypted with `age` to a recipient public key (private key offline), stored off the database host's disk, 7 daily and 4 weekly | AC | switch lot (or W4 login, if first); W5 deployment |
+| SEC-032 | Daily backups encrypted with `age` to a recipient public key (private key offline), stored off the database host's disk, 7 daily and 4 weekly | AC | 4.5; W5 deployment |
 | SEC-033 | Restore test: automated in CI on a fixture database with a test key; a real restore by the user every quarter, recorded as an audit event | AC + USER | same as SEC-032 |
 | SEC-034 | The SQLite to Postgres migration writes no dump in clear, or deletes it when it ends | AC | W5 deployment (Postgres) |
 | SEC-035 | Query logs never contain parameter values | AC | W3 database |
@@ -76,7 +79,7 @@ How an item is proved:
 | SEC-054 | Two-factor authentication on the allowlisted GitHub and Google accounts, preferably passkey or security key; the user's confirmation recorded as an audit event; the runbook says how to check it | USER + REVIEW | W4 authentication |
 | SEC-055 | Roles (ADR-0025) read from the database at every request, never from provider claims; deny by default: one typed route table declares each route's role and project scope; a test fails on any registered route without a declaration; a resource of another project answers `404` | AC + CHECK | W3 API (route table); W4 authentication (roles) |
 | SEC-056 | Better Auth `rateLimit` enabled in every environment, database storage, sign-in and callback 10 per minute per client; API limits per session and per client (`429` with `Retry-After`); IPv6 bucketed by `/64`; `ipAddressHeaders` only behind a proxy that overwrites the header | AC | W3 API (API limits); W4 authentication |
-| SEC-058 | Passkey step-up (Better Auth passkey plugin, pinned after a check of its advisories) required for every sensitive action from the UI: allowlist and role changes, account linking, revoking other sessions, rotation actions, production approval; the first passkey enrolled only with a one-time code printed by the local CLI (`fx auth passkey-enrol`); a test proves each action is refused without a passkey assertion of the last 10 minutes | AC | W5 (before the sensitive actions reach the UI, production approval included) |
+| SEC-058 | Passkey step-up (Better Auth passkey plugin, pinned after a check of its advisories) required for every sensitive action from the UI: allowlist and role changes, account linking, revoking other sessions, rotation actions, production approval, the yes of the user to an entry of `.factory/legacy.yaml` (ADR-0079); the first passkey enrolled only with a one-time code printed by the local CLI (`fx auth passkey-enrol`); a test proves each action is refused without a passkey assertion of the last 10 minutes | AC | W5 (before the sensitive actions reach the UI, production approval included) |
 | SEC-057 | Lockout: 10 refused sign-ins or `401`/`403` from one client in 10 minutes block it with exponential back-off up to 1 hour, an audit event and an immediate alert | AC | W4 authentication |
 
 ## 4. API and web (section 4)
@@ -112,7 +115,7 @@ How an item is proved:
 |---|---|---|---|
 | SEC-089 | **Before any further agent run, ahead of lot 3.0**: every agent run has the engine's OS sandbox in strict mode, through the settings the kernel already passes (`--settings`): `sandbox.enabled: true`, `sandbox.allowUnsandboxedCommands: false`, `sandbox.failIfUnavailable: true`; read denied for sandboxed commands (`sandbox.filesystem.denyRead`, `sandbox.credentials.files` deny entries) and for the built-in `Read` tool (`Read(...)` deny rules) on `~/.ssh`, `~/.gnupg`, `~/.config/gh`, `~/.config/factory`, `~/.local/share/factory`, `~/.aws`, `~/.docker/config.json`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/Library/Keychains` and the engine's credential file if on disk; `Bash(gh *)` and `Bash(security *)` denied; network limited to `sandbox.network.allowedDomains` (engine and registry hosts). AC: a real agent invocation fails to read `~/.ssh` through `Read`, `cat`, `node -e` and `python -c`, `gh auth token` fails, a host outside the allowlist is unreachable. Setting names re-checked against the installed CLI version | AC | its own one-story request (format of the ADR-0067 lane), before lot 3.0 |
 | SEC-090 | One container per agent run: non-root, read-only root filesystem, only the run's worktree read-write (plus the engine's config directory), `tmpfs` for temporary files, all capabilities dropped, `no-new-privileges`, no Docker socket, no host network, no host home, no secret files, no SSH or `gh` configuration (a test inspects the run's container configuration) | AC | W3 Runner |
-| SEC-091 | No **new** secret of value (anything but a local development database password) on a machine where agents run before SEC-090 lands; the secrets already there (SSH keys, `gh` token, engine login) are protected by SEC-089 meanwhile; W4's authentication lot depends on the Runner lot | REVIEW (wave plan and lot dependencies) | W3 plan; W4 plan |
+| SEC-091 | No **new** secret of value (anything but a local development database password) on a machine where agents run before SEC-090 lands; the secrets already there (SSH keys, `gh` token, engine login) are protected by SEC-089 meanwhile; W4's authentication lot depends on the Runner lot. One exception, for one secret on the user's Mac: [Exceptions](#exceptions) | REVIEW (wave plan and lot dependencies) | W3 plan; W4 plan |
 | SEC-092 | Egress allowlist through a logging proxy (engine hosts, package registry); no inbound port | AC | W3 Runner |
 | SEC-093 | Per-run limits: CPU, memory, process count, worktree disk quota, wall-clock timeout, output size; a ceiling of concurrent runs; the cost caps (ADR-0066) | AC | W3 Runner |
 | SEC-094 | The engine sandbox of SEC-089 stays on inside the container (a test runs the SEC-089 checks in a container run) | AC | W3 Runner |
@@ -141,10 +144,10 @@ How an item is proved:
 | Id | Requirement | How | Lots |
 |---|---|---|---|
 | SEC-130 | Operational log: structured JSON, redaction of `cookie`, `authorization`, `set-cookie` and every `Secret`, no request or response body (test logs a request carrying them and asserts their absence) | AC | W3 API |
-| SEC-131 | Audit table with the events of ADR-0068 section 7 (each lot adds its own events); fields time, actor, action, target, outcome, request id, client address truncated (IPv4 `/24`, IPv6 `/48`); never a secret, token, cookie or OAuth code | AC | switch lot (or W4 login, if first) (table); every later lot emitting events |
-| SEC-132 | Append-only: `INSERT`/`SELECT` grants only (Postgres), triggers aborting `UPDATE` and `DELETE` (SQLite); each row holds the hash of the previous one; the chain head (time, last row id, hash) is anchored outside the database every day, in the encrypted off-host backup and, from W4, in a push to the user's device; `fx audit verify` checks the chain against the last anchor and raises a security alert on a mismatch | AC | switch lot (or W4 login, if first); W5 deployment (Postgres); W4 PWA (push anchor) |
+| SEC-131 | Audit table with the events of ADR-0068 section 7 (each lot adds its own events); fields time, actor, action, target, outcome, request id, client address truncated (IPv4 `/24`, IPv6 `/48`); never a secret, token, cookie or OAuth code | AC | 4.5 (table); every later lot emitting events |
+| SEC-132 | Append-only: `INSERT`/`SELECT` grants only (Postgres), triggers aborting `UPDATE` and `DELETE` (SQLite); each row holds the hash of the previous one; the chain head (time, last row id, hash) is anchored outside the database every day, in the encrypted off-host backup and, from W4, in a push to the user's device; `core audit verify` checks the chain against the last anchor and raises a security alert on a mismatch | AC | 4.5; W5 deployment (Postgres); W4 PWA (push anchor) |
 | SEC-133 | Security alerts (refused sign-ins over threshold, lockouts, role and allowlist changes, secret-scan findings, broken audit chain) notify the user immediately, outside ADR-0028's digest and minimum sample | AC | W3 measurement and alerts; W4 inbox |
-| SEC-134 | Retention: audit log 13 months, operational logs 30 days, expired sessions deleted after 7 days, rate-limit records 24 hours; pruning by a scheduled, audited script | AC | switch lot (or W4 login, if first); W4 authentication |
+| SEC-134 | Retention: audit log 13 months, operational logs 30 days, expired sessions deleted after 7 days, rate-limit records 24 hours; pruning by a scheduled, audited script | AC | 4.5; W4 authentication |
 | SEC-135 | Engine raw outputs (`.factory/state/raw/`) in a `0700` directory, pruned after 30 days | AC | 3.0 |
 
 ## 9. Process
@@ -154,6 +157,34 @@ How an item is proved:
 | SEC-150 | Each W3, W4 and W5 request lists the SEC ids it touches; the specs review checks that each one is an AC or a review item | REVIEW | every W3–W5 lot |
 | SEC-151 | The reviewer's playbook gets a security section: it checks the cited SEC items and reports a missing one as a `fix` finding | AC | 3.0 |
 | SEC-152 | Each wave review re-checks ADR-0068 and the library facts it relies on (Better Auth, Postgres, Claude Code) | REVIEW | W3, W4, W5 reviews |
+
+## Exceptions
+
+An exception names its item, each secret it covers and its end. What it does not name stays refused.
+
+**SEC-091, the sign-in on the user's Mac.** Reasons, the user's words and what stays open: [ADR-0068, amendment of 2026-12-30](../decisions/ADR-0068-security-baseline.md#amendments). A script reads the block below (lot 4.6a); its form changes only with that script.
+
+<!-- exception: SEC-091 -->
+```yaml
+item: SEC-091
+accepted: 2026-12-30
+secrets:
+  - name: GITHUB_CLIENT_SECRET
+    version: 1
+ends_with: docs/bootstrap/reviews/W4.md
+expires: 2027-03-31
+```
+<!-- /exception -->
+
+- `secrets`: the GitHub client secret, alone. `version` follows the `secret_rotated` events of the audit trail (REQ-087 S-5); it is 1 while there is none. A rotation of the same secret changes the version here and needs no new question.
+- The exception ends on the day the review named by `ends_with` is signed, after the day `expires` (UTC), or when no process driven by an agent runs any more under the account that can read the file (the kernel's runs, the sessions and the tests on the Mac), whichever comes first. The user accepted "une date de fin" and was told that it is at the latest the close of W4. **The day in `expires` was set by the factory**, so that a script has a date to read while W4 has none; the user has not been told it.
+- Conditions, each one a criterion of lot 4.6a or 4.18:
+  1. the page answers on this Mac only, and the core refuses any other address;
+  2. the key of the sessions is made at each start and never written, and `BETTER_AUTH_SECRETS` is not in the file until lot 4.18;
+  3. a real agent run and a command of the loop fail to read a marker file in the two folders of the factory, proved before the user puts the secret in the file;
+  4. past the end, the page and the inbox say so and the question is asked again;
+  5. before the page is reached from elsewhere: a new answer of the user, a new secret, the old one deleted at GitHub, every session ended.
+- **Not covered by the protection**: every program that runs as the user (Claude Code sessions, tests run directly on the Mac, an installed package, another application). This is the risk that the user accepted. Our reading, not their words: they validated it by name, so it is a choice and not a defect ([ADR-0079](../decisions/ADR-0079-no-legacy.md#explanations-of-ours)).
 
 ## Lots and items
 
@@ -165,9 +196,9 @@ How an item is proved:
 | 3.2 API | SEC-055 (route table), SEC-056 (API limits), SEC-060 to SEC-063, SEC-067, SEC-068, SEC-130 |
 | 3.2 Event stream | SEC-075 |
 | 3.3 Runner | SEC-012, SEC-068, SEC-090, SEC-092 to SEC-095 |
-| W3 and W4 plans | SEC-091 |
-| First lot that brings a secret | SEC-001 (canaries), SEC-003 to SEC-007, SEC-011 (redaction); SEC-096 when it is the machine account |
-| Switch lot (or W4 login, if first) | SEC-015 (event), SEC-032, SEC-033, SEC-131, SEC-132, SEC-134 |
+| W3 and W4 plans | SEC-091 (its exception: 4.6a and 4.18) |
+| 4.5 Secrets, audit trail, backup | SEC-001 (canaries), SEC-003 to SEC-007, SEC-011 (redaction), SEC-015 (event), SEC-032, SEC-033, SEC-131, SEC-132, SEC-134 |
+| First lot that brings the machine account | SEC-096 |
 | 3.7 Measurement and alerts | SEC-133 |
 | W4 authentication | SEC-040 to SEC-057, SEC-060, SEC-076, SEC-134 |
 | W4 UI (shell, views, inbox) | SEC-015 (reminder), SEC-062 to SEC-065, SEC-133 |

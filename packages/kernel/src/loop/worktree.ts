@@ -1,13 +1,23 @@
+import type { BigIntStats } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { fingerprintText } from "../gate/fingerprint.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
+import { foldedName, foldersOf } from "../story/steps.ts";
 import { entriesInside } from "./inside.ts";
 
-/** Paths changed in the worktree since its last commit, untracked files included. */
+/** The entries git lists, each ended by a NUL: a name may start or end with a space. */
+export async function listed(args: readonly string[], worktree: string, env: Readonly<Record<string, string>> = {}, encoding: BufferEncoding = "utf8"): Promise<string[]> {
+  const result = await git(args, worktree, env, undefined, encoding);
+  if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${gitFailure(result)}`);
+  return result.stdout.split("\0").filter((entry) => entry !== "");
+}
+
+/** Paths changed in the worktree since its last commit, untracked files included. A failure of git is never "no change". */
 export async function changedFiles(worktree: string, options: { readonly renames?: boolean } = {}): Promise<string[]> {
   const renames = options.renames === false ? ["--no-renames"] : [];
-  const output = (await git(["status", "--porcelain=v1", "-uall", "-z", ...renames], worktree)).stdout;
   const paths: string[] = [];
-  const entries = output.split("\0").filter((entry) => entry !== "");
+  const entries = await listed(["status", "--porcelain=v1", "-uall", "-z", ...renames], worktree);
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index] ?? "";
     paths.push(entry.slice(3));
@@ -16,12 +26,61 @@ export async function changedFiles(worktree: string, options: { readonly renames
   return paths.sort();
 }
 
-/** Throws away every uncommitted change; returns the paths that were changed. */
-export async function discardChanges(worktree: string): Promise<string[]> {
-  const paths = await changedFiles(worktree);
-  await gitOk(["reset", "--hard", "--quiet"], worktree);
-  await gitOk(["clean", "-fd", "--quiet"], worktree);
-  return paths;
+/** Two paths of one file: `other` is a name git tracks, `path` one that it read from the disk. */
+type SameFile = (path: string, other: string) => Promise<boolean>;
+
+function sameFileIn(worktree: string): SameFile {
+  const links = new Map<string, Promise<boolean>>();
+  const statOf = (path: string): Promise<BigIntStats | undefined> => lstat(join(worktree, path), { bigint: true }).catch(() => undefined);
+  const isLink = (folder: string): Promise<boolean> => {
+    const known = links.get(folder) ?? statOf(folder).then((info) => info?.isSymbolicLink() === true);
+    links.set(folder, known);
+    return known;
+  };
+  const isOne = async (path: string, other: string): Promise<BigIntStats | undefined> => {
+    const [one, two] = await Promise.all([statOf(path), statOf(other)]);
+    return one !== undefined && one.ino === two?.ino && one.dev === two.dev ? one : undefined;
+  };
+  return async (path, other) => {
+    const info = await isOne(path, other);
+    if (info === undefined) return false;
+    // Through a link, a name that is gone leads to a file that has another place.
+    for (const folder of foldersOf(other)) if (await isLink(folder)) return false;
+    if (info.nlink === 1n) return true;
+    // Hard links: two names in one folder can be one file. They are one name when the folder has only one of that form.
+    if ((await isOne(dirname(path), dirname(other))) === undefined) return false;
+    // Names of one composed form are one name on every disk that takes two spellings for one: only then the case matters.
+    const form = path.normalize("NFC") === other.normalize("NFC") ? (entry: string): string => entry.normalize("NFC") : foldedName;
+    const name = form(basename(path));
+    return (await readdir(join(worktree, dirname(path)))).filter((entry) => form(entry) === name).length === 1;
+  };
+}
+
+/** The paths of an index, as text; `env` can name another index than that of the worktree. */
+export const trackedPaths = (worktree: string, env: Readonly<Record<string, string>> = {}): Promise<string[]> => listed(["ls-files", "--cached", "-z"], worktree, env);
+
+/**
+ * Those of `paths` that are a file of `tracked` under another spelling. On macOS git composes the letters of a name that it
+ * reads from the disk: it shows a tracked file whose name has a decomposed letter as a new one. The disk decides: where the
+ * two spellings are two files, neither is the other. A tracked file can be missing here, so this alone may not decide that one
+ * is deleted.
+ */
+export async function trackedOtherwise(worktree: string, paths: readonly string[], tracked: readonly string[]): Promise<Set<string>> {
+  const names = new Set(tracked);
+  const spelled = new Map<string, string[]>();
+  for (const path of names) {
+    const name = foldedName(path);
+    const known = spelled.get(name);
+    if (known === undefined) spelled.set(name, [path]);
+    else known.push(path);
+  }
+  const sameFile = sameFileIn(worktree);
+  const same = new Set<string>();
+  for (const path of paths) {
+    if (names.has(path)) continue;
+    for (const other of spelled.get(foldedName(path)) ?? []) if (await sameFile(path, other)) same.add(path);
+  }
+  return same;
 }
 
 /** Files of a folder known to git (tracked or untracked, not ignored), relative to the worktree. */

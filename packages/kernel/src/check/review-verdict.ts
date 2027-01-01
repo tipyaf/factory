@@ -81,41 +81,44 @@ function blocks(event: Json): Json[] {
   return Array.isArray(content) ? (content as unknown[]).filter(isJson) : [];
 }
 
-/** The text that the tools gave back. */
+function textsOf({ content }: Json): string[] {
+  if (typeof content === "string") return [content];
+  return Array.isArray(content) ? (content as unknown[]).filter(isJson).map((part) => (typeof part["text"] === "string" ? part["text"] : "")) : [];
+}
+
+/** The text that the tools gave back, also with an error: `cat a b` shows `a` when `b` is absent. */
 function resultTexts(event: Json): string[] {
   if (event["type"] !== "user") return [];
-  return blocks(event)
-    .filter((block) => block["type"] === "tool_result")
-    .flatMap((block) => {
-      const content = block["content"];
-      if (typeof content === "string") return [content];
-      return Array.isArray(content) ? (content as unknown[]).filter(isJson).map((part) => (typeof part["text"] === "string" ? part["text"] : "")) : [];
-    });
+  return blocks(event).filter((block) => block["type"] === "tool_result").flatMap(textsOf);
 }
 
 /** The argument of each tool that names what it reads; a tool that writes reads nothing. */
 const NAMING: Readonly<Record<string, string>> = { Bash: "command", Read: "file_path", Grep: "path" };
 const HEREDOC = /((?<!<)<<-?[ \t]*(["']?)([A-Za-z_]\w*)\2[^\n]*\n)[\s\S]*?(?:^\t*\3$|(?![\s\S]))/gm;
 
-/** What the session asked to read, without the text of a here-document. */
-function commandTexts(event: Json): string[] {
-  if (event["type"] !== "assistant") return [];
-  return blocks(event)
-    .filter((block) => block["type"] === "tool_use")
-    .flatMap((block) => {
-      const key = NAMING[String(block["name"])];
-      const value = key !== undefined && isJson(block["input"]) ? block["input"][key] : undefined;
-      return typeof value === "string" ? [value.replace(HEREDOC, "$1")] : [];
-    });
+/**
+ * What one session asked to read, without the text of a here-document, and what it was given. A call that failed, was
+ * refused or was never answered is left out: a session may ask for two calls at once, and the second be refused.
+ */
+export function answeredCalls(events: readonly Json[]): { tool: string; input: Json; asked: string; given: string }[] {
+  const all = (type: string): Json[] => events.filter((event) => event["type"] === type).flatMap(blocks);
+  const answers = new Map(all("user").flatMap((block) => (block["type"] === "tool_result" && block["is_error"] !== true ? [[block["tool_use_id"], textsOf(block).join("\n")] as const] : [])));
+  return all("assistant").flatMap((block) => {
+    const given = block["type"] === "tool_use" ? answers.get(block["id"]) : undefined;
+    const tool = String(block["name"]);
+    const key = NAMING[tool];
+    const input = isJson(block["input"]) ? block["input"] : {};
+    const value = key === undefined ? undefined : input[key];
+    return given !== undefined && typeof value === "string" ? [{ tool, input, asked: value.replace(HEREDOC, "$1"), given }] : [];
+  });
 }
 
-/** Whether a command names this file of the clone, not another one whose path ends the same. */
-function named(path: string, commands: readonly string[], events: readonly Json[]): boolean {
+/** Finds the name of this file of the clone in a command, not the one of another file whose path ends the same. */
+function namePattern(path: string, events: readonly Json[]): RegExp {
   const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const folders = events.flatMap((event) => (event["subtype"] === "init" && typeof event["cwd"] === "string" ? [event["cwd"]] : []));
   const roots = ["./", "../repo/", ...folders.flatMap((cwd) => [`${cwd}/`, `${cwd.slice(0, cwd.lastIndexOf("/"))}/repo/`])];
-  const pattern = new RegExp(`(?<![^\\s'"\`;|&()<>=:])(?:${roots.map(escaped).join("|")})?${escaped(path)}(?![^\\s'"\`;|&()<>:])`);
-  return commands.some((command) => pattern.test(command));
+  return new RegExp(`(?<![^\\s'"\`;|&()<>=:])(?:${roots.map(escaped).join("|")})?${escaped(path)}(?![^\\s'"\`;|&()<>:])`, "g");
 }
 
 /** The lines of a file that the session must display: those the change adds, else those it removes. */
@@ -169,7 +172,7 @@ export function displayed({ logs, files, changed }: DisplayedInput): Seen | { re
   if (sound.length !== read.length) return { problems: [problem("REVIEW_LOG", "a line of an event log is not JSON", 1)] };
   const events = sound.flatMap((log) => log.events);
   const lines = events.flatMap(resultTexts).flatMap((text) => text.replace(ANSI, "").split("\n")).map((line) => line.trimEnd());
-  const commands = events.flatMap(commandTexts);
+  const commands = sound.flatMap((log) => answeredCalls(log.events)).map((call) => call.asked);
   const needed = candidates(changed);
   const shown = shownTexts(new Set([...needed.values()].flat().map(({ text }) => text.trimEnd())), lines);
 
@@ -180,7 +183,7 @@ export function displayed({ logs, files, changed }: DisplayedInput): Seen | { re
     const wanted = needed.get(path) ?? [];
     if (wanted.length === 0) {
       const header = `diff --git a/${path} b/${path}`;
-      if (!lines.some((line) => line.includes(header)) && !named(path, commands, events)) notSeen.push(path);
+      if (!lines.some((line) => line.includes(header)) && !commands.some((command) => command.search(namePattern(path, events)) !== -1)) notSeen.push(path);
       continue;
     }
     const missing = wanted.filter(({ text }) => !shown.has(text.trimEnd()));

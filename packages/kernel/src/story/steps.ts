@@ -35,6 +35,8 @@ export interface StepRecord {
   readonly skipped?: readonly string[];
   /** `discard`: the paths thrown away. */
   readonly paths?: readonly string[];
+  /** `discard` of leftovers: the local ref of the commit that keeps a copy of them. */
+  readonly kept?: string;
   /** `request_checked`: the failing test titles of each story, and those no story owns; present only when a test failed. */
   readonly attributed?: Readonly<Record<string, readonly string[]>>;
   readonly unattributed?: readonly string[];
@@ -120,6 +122,65 @@ export interface StepRecord {
   readonly codes?: readonly string[];
   /** `scheduled`: the requests the human's rank was not followed for, and why. */
   readonly deviations?: readonly { readonly request: string; readonly reason: string }[];
+}
+
+const KEPT_COPIES = 5;
+
+/** When a copy is made: of what a step finds as it starts, or while it works. Each has five places of its own, so that the tries of an agent never push out the older copy of a person's files. */
+export type CopyTime = "start" | "step";
+
+/** The refs of every copy start so: neither branches nor tags, which a push of all of them would send. */
+export const COPY_REFS = "refs/fx/discarded/";
+
+/** The refs of the copies of one story start so. Pure. */
+export function keptFolder(target: string, time: CopyTime = "start"): string {
+  return `${COPY_REFS}${target.replace("/", "-")}${time === "step" ? "-step" : ""}/`;
+}
+
+/** The ref of a new copy; its name sorts by time. Pure. */
+export function keptRef(target: string, at: string, commit: string, time: CopyTime = "start"): string {
+  return `${keptFolder(target, time)}${at.replace(/[-:.]/g, "")}-${commit.slice(0, 12)}`;
+}
+
+/** The refs of one folder to delete so that five stay: the oldest, never `made`, the one just written. Pure. */
+export function expiredCopies(refs: readonly string[], made: string): string[] {
+  return refs.filter((ref) => ref !== made).sort().reverse().slice(KEPT_COPIES - 1);
+}
+
+/** The folder of the main checkout for the files git cannot put in the copy `ref`. Pure. */
+export function asideFolder(ref: string): string {
+  return `.fx/discarded/${ref.slice(COPY_REFS.length)}`;
+}
+
+/** The email of the commits that hold a copy. */
+export const COPY_EMAIL = "discarded@fx.invalid";
+
+/** The folders on the way to `path`. */
+export function foldersOf(path: string): string[] {
+  const parts = path.split("/");
+  return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join("/"));
+}
+
+/**
+ * One text for all the names that some disk takes for one, by their case or form: on APFS, lower then upper case misses no
+ * pair of characters, while each alone does (`ß` and `SS`, `θ` and `ϴ`). Pure.
+ */
+export function foldedName(path: string): string {
+  return path.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD");
+}
+
+/**
+ * Says whether a file is at, below or in place of a folder of one of `paths`: git removes it to put that path back. Paths
+ * have one character for each byte. Two names that some disk takes for one are one here. Pure.
+ */
+export function inTheWayOf(paths: readonly string[]): (path: string) => boolean {
+  const folded = (path: string): string => foldedName(Buffer.from(path, "latin1").toString("utf8"));
+  const back = new Set(paths.map(folded));
+  const above = new Set([...back].flatMap(foldersOf));
+  return (path) => {
+    const name = folded(path);
+    return back.has(name) || above.has(name) || foldersOf(name).some((folder) => back.has(folder));
+  };
 }
 
 /** The reason of a `discard` record, by writer (REQ-025/S-3). */

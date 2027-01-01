@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import type { DocFacts } from "../check/doc-invariants.ts";
 import { gateStatus } from "../gate/run.ts";
-import { requestStatus } from "../measure/status.ts";
+import { requestStatus, undecidedMerges } from "../measure/status.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
 import { parseRecords, waveOf } from "../measure/status-format.ts";
@@ -16,6 +16,7 @@ import type { GateRecord } from "../state/records.ts";
 import { readLoopConfig } from "../story/config.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { readPlan, storyCounts } from "./plan-file.ts";
+import { branchStateOf } from "./schedule-state.ts";
 
 const STEPS = ".factory/state/steps.jsonl";
 const RUNS = ".factory/state/runs.jsonl";
@@ -143,6 +144,8 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
   const reviews = (await names(root, main.sha, REVIEWS)).flatMap((name) => (/^W\d+\.md$/.test(name) ? [name.slice(0, -3)] : []));
   const branches: Record<string, BranchTip[]> = {};
   const sourceProblems: Problem[] = [];
+  const ahead = new Set<string>();
+  const unread = new Set<string>();
 
   const places = [{ cwd: root, prefix: "" }, ...options.clones.map((clone) => ({ cwd: clone, prefix: `${clone}:` }))];
   for (const { cwd, prefix } of places) {
@@ -150,6 +153,10 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
     for (const ref of listed.stdout.split("\n")) {
       const request = (prefix === "" ? INTEGRATION : LOCAL_INTEGRATION).exec(ref)?.[1];
       if (request === undefined) continue;
+      // A clone's branches do not make a request ahead.
+      const branch = prefix === "" ? await branchStateOf(root, ref, main.sha, NO_FETCH) : undefined;
+      if (branch === "ahead") ahead.add(request);
+      if (branch === "unread") unread.add(request);
       const name = `${prefix}${ref}`;
       const records = await recordsAt(cwd, ref, name);
       if ("problem" in records) {
@@ -162,7 +169,14 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
     }
   }
 
-  return { ok: true, main, facts: { plan: planRead.plan, requests, sources, branches, reviews }, sourceProblems };
+  const facts: StatusFacts = { plan: planRead.plan, requests, sources, branches, reviews, ahead: [...ahead] };
+  const undecided = undecidedMerges(facts, [...unread]).map((request) =>
+    problem("STATUS_RECORDS_INVALID", `${request}: whether its integration branch holds code that ${main.ref} does not cannot be told, an object is absent`, 1),
+  );
+  if (undecided.length > 0 && options.lenient !== true) return { ok: false, usage: false, problems: undecided };
+  sourceProblems.push(...undecided);
+
+  return { ok: true, main, facts: { ...facts, ahead: [...new Set([...ahead, ...unread])] }, sourceProblems };
 }
 
 export type ExitRead = Exclude<StatusRead, { ok: true }> | { readonly ok: true; readonly facts: ExitFacts; readonly main: { readonly ref: string; readonly sha: string }; readonly sourceProblems: readonly Problem[] };
@@ -186,7 +200,12 @@ export async function readExitFacts(root: string, options: StatusReadOptions & {
 const DOC_FILES = ["README.md", "docs/bootstrap/README.md", ".factory/plan.yaml", "docs/bootstrap/04-user-needs.md", "docs/decisions/README.md", "docs/analyses/README.md", "docs/kernel/fx-commands.md"];
 const DOC_FOLDERS = ["docs/decisions", "docs/analyses"];
 
-/** The documents of the working tree, the registry's names and the gate freshness of the stories of requests not yet built. */
+/**
+ * The documents of the working tree, the registry's names, the gate freshness of the stories of requests not yet built and
+ * that of the architecture of requests not yet delivered.
+ * The gate records are those of the working tree too: a record names the files it passed on, so an amendment that is not on
+ * `main` yet is judged with the record written beside it.
+ */
 async function readDocFacts(root: string, facts: StatusFacts, commands: readonly string[]): Promise<DocFacts> {
   const files: Record<string, string> = {};
   const lists: Record<string, readonly string[]> = {};
@@ -201,9 +220,15 @@ async function readDocFacts(root: string, facts: StatusFacts, commands: readonly
     for (const name of entries) if (/^ADR-.*\.md$/.test(name)) await add(`${folder}/${name}`);
   }
   for (const id of Object.keys(facts.requests)) await add(`${REQUESTS}/${id}/request.md`);
-  const records = facts.sources.filter((source) => source.main).flatMap((source) => source.gates);
+  const records = parseLenient((await nodeFs.readText(join(root, GATES))) ?? "").records as GateRecord[];
   const gates: DocFacts["gates"][number][] = [];
+  const plans: DocFacts["plans"][number][] = [];
+  // The branch that an amendment leaves does not make a delivered request unfinished.
+  const landed: StatusFacts = { ...facts, ahead: [] };
   for (const [id, request] of Object.entries(facts.requests)) {
+    if (requestStatus(landed, id).state !== "merged" && (await nodeFs.readText(join(root, REQUESTS, id, "architecture.md"))) !== undefined) {
+      plans.push({ request: id, status: await gateStatus(records, id, root, nodeFs) });
+    }
     const state = requestStatus(facts, id).state;
     if (state !== "specified" && state !== "building") continue;
     for (const story of request.stories) {
@@ -211,5 +236,5 @@ async function readDocFacts(root: string, facts: StatusFacts, commands: readonly
       gates.push({ story: target, state, status: await gateStatus(records, target, root, nodeFs) });
     }
   }
-  return { files, lists, commands, gates };
+  return { files, lists, commands, gates, plans };
 }

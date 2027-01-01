@@ -6,16 +6,18 @@ import { unfinishedRun, usagePause } from "./agent.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { RAW_DIR } from "../measure/record.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { refusedProofs } from "../story/fix.ts";
-import { reviewPrompt } from "../story/prompts.ts";
+import { reviewDiff, reviewPrompt } from "../story/prompts.ts";
+import { unreadProblems } from "../story/shown-diff.ts";
 import { attemptSteps, classifyFindings, currentReview, isMutationProof, proofInReplay, readReview, replayMacosList, type Replay } from "../story/review.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
-import { discardLeftovers } from "./discard.ts";
+import { discardInStep, discardLeftovers } from "./discard.ts";
 import { clearHandoff, readTextInside, removeInside, takeHandoff, writeInside } from "./inside.ts";
 import { storyCommits } from "./land.ts";
 import { linkDependencies } from "./start.ts";
-import { discardChanges, filesUnder } from "./worktree.ts";
+import { filesUnder } from "./worktree.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { runOnStoryBranch } from "./integrity.ts";
@@ -120,9 +122,10 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
   const runners = await namedTestRunners(context);
   await discardLeftovers(context, clock);
   const diff = await storyDiff(context, worktree);
+  const { missing } = reviewDiff(diff, context.componentPath);
   let problems: readonly Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    if (attempt > 1) await discardChanges(worktree);
+    if (attempt > 1) await discardInStep(context, clock);
     const prompt = reviewPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, diff, problems, component: context.componentPath, runners });
     // A crash, or the run before this one, may have left a review: only the file of this run counts.
     await clearHandoff(worktree, REVIEW_FILE);
@@ -144,7 +147,8 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     await restoreOutOfScope(context, clock, before, [REVIEW_FILE], "reviewer");
     const taken = await takeReview(worktree);
     const unfinished = unfinishedRun(run);
-    const read = unfinished.length > 0 ? { problems: unfinished } : taken;
+    const refused = unfinished.length > 0 || missing.length === 0 ? unfinished : unreadProblems(missing, (await nodeFs.readText(join(root, RAW_DIR, `${run.runId}.jsonl`))) ?? "");
+    const read = refused.length > 0 ? { problems: refused } : taken;
     if (read.findings === undefined) {
       await clearHandoff(worktree, PROOFS_DIR);
       problems = read.problems;

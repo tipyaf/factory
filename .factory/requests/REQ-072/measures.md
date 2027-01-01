@@ -4,6 +4,8 @@ Kept beside [request.md](request.md), not in it: the gates keep a fingerprint of
 
 **Known limit: the time of the commands.** Measured on 2026-12-26 on the records of this repository (8574 records, 65 requests), on a MacBook on battery with no other heavy work: `core import` 0.8 s, `core usage` 12.6 s, `core alerts` 12.7 s, `core errors` 20.1 s, `core errors --by-model` 12.4 s. The likely cause, read in the code and not profiled: the facts of a request are read from the main commit, and each spec file starts git three times. The time grows with the number of requests. One git process for all the files (`git cat-file --batch`) should remove most of it; that is a follow-up, not a part of this lot.
 
+Corrected on 2027-01-01 (lot 3.32): the facts of a request take one `git ls-tree` and one `git cat-file --batch`, whatever its number of files (one more for each 64 MiB of text). Measured that day on the records of this repository (10959 records, 90 requests), on the same Mac under heavy load from other work: `core usage` took 27.2 s of processor time before and 2.9 s after (39 s and 4 to 6 s on the clock), with the same output, byte for byte. The load makes the clock times of the two days not comparable.
+
 Measured on 2026-12-26, with the six stories and ten tests by hand (`packages/core/test/unit/rules/ledger-edges.test.ts`):
 
 | Tests | Score | On covered code only | Survived | No unit test reaches it |

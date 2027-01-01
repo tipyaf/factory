@@ -46,43 +46,45 @@ function yamlEntry(fields: readonly string[]): string {
 const COMPLETE = ["file: src/a.ts", "text: 'const x = a ?? \"\";'", "mutator: StringLiteral", `replacement: '${STRYKER_TEXT}'`, `reason: ${REASON}`];
 
 describe("REQ-049/S-7 an equivalent mutant is keyed by the text of its line", () => {
-  it("REQ-049/S-7/AC-1 an entry with its text is valid with or without a line", () => {
-    const withoutLine = readEquivalents(yamlEntry(COMPLETE));
-    expect(withoutLine.problems).toEqual([]);
-    expect(withoutLine.entries).toHaveLength(1);
-    const entry = withoutLine.entries[0];
-    expect(entry?.file).toBe("src/a.ts");
-    expect(entry?.text).toBe('const x = a ?? "";');
-    expect(entry?.mutator).toBe("StringLiteral");
-    expect(entry?.replacement).toBe(STRYKER_TEXT);
-    expect(entry?.reason).toBe(REASON);
-    expect(entry?.line).toBeUndefined();
+  it("REQ-049/S-7/AC-1 an entry with its text is valid, alone or with its rank among its twins", () => {
+    const alone = readEquivalents(yamlEntry(COMPLETE));
+    expect(alone.problems).toEqual([]);
+    const entry = { file: "src/a.ts", text: 'const x = a ?? "";', mutator: "StringLiteral", replacement: STRYKER_TEXT, reason: REASON };
+    expect(alone.entries).toEqual([entry]);
 
-    const withLine = readEquivalents(yamlEntry([...COMPLETE, "line: 12"]));
-    expect(withLine.problems).toEqual([]);
-    expect(withLine.entries).toHaveLength(1);
-    expect(withLine.entries[0]?.line).toBe(12);
-    expect(withLine.entries[0]?.text).toBe('const x = a ?? "";');
+    const twin = readEquivalents(yamlEntry([...COMPLETE, "rank: 2", "twins: 2"]));
+    expect(twin.problems).toEqual([]);
+    expect(twin.entries).toEqual([{ ...entry, rank: 2, twins: 2 }]);
   });
 
-  it("REQ-049/S-7/AC-1 an entry without a text, with an empty text or with a line that is not an integer is invalid", () => {
-    const oldShape = readEquivalents(yamlEntry(["file: src/a.ts", "line: 12", "mutator: StringLiteral", `replacement: '${STRYKER_TEXT}'`, `reason: ${REASON}`]));
-    expect(oldShape.entries).toEqual([]);
-    expect(oldShape.problems.map((p) => ({ code: p.code, message: p.message }))).toEqual([{ code: "EQUIVALENT_INVALID", message: NEEDS }]);
+  it("REQ-049/S-7/AC-1 an entry without a text, with an empty text or with a line is invalid, and the message says what to write", () => {
+    const noText = readEquivalents(yamlEntry(["file: src/a.ts", "line: 12", "mutator: StringLiteral", `replacement: '${STRYKER_TEXT}'`, `reason: ${REASON}`]));
+    expect(noText.entries).toEqual([]);
+    expect(noText.problems.map((p) => ({ code: p.code, message: p.message }))).toEqual([{ code: "EQUIVALENT_INVALID", message: NEEDS }]);
 
     const emptyText = readEquivalents(yamlEntry(["file: src/a.ts", 'text: ""', "mutator: StringLiteral", `replacement: '${STRYKER_TEXT}'`, `reason: ${REASON}`]));
     expect(emptyText.entries).toEqual([]);
     expect(emptyText.problems.map((p) => p.code)).toEqual(["EQUIVALENT_INVALID"]);
 
-    const fractionalLine = readEquivalents(yamlEntry([...COMPLETE, "line: 1.5"]));
-    expect(fractionalLine.entries).toEqual([]);
-    expect(fractionalLine.problems.map((p) => p.code)).toEqual(["EQUIVALENT_INVALID"]);
+    const withLine = readEquivalents(yamlEntry([...COMPLETE, "line: 12"]));
+    expect(withLine.entries).toEqual([]);
+    expect(withLine.problems.map((p) => p.code)).toEqual(["EQUIVALENT_INVALID"]);
+    expect(withLine.problems[0]?.message).toMatch(/`line` is not read: remove it.*`rank`.*`twins`/);
+  });
+
+  it("REQ-049/S-7/AC-1 a rank and a number of twins that name no twin line are invalid", () => {
+    for (const fields of [["rank: 1"], ["twins: 2"], ["rank: 0", "twins: 2"], ["rank: 3", "twins: 2"], ["rank: 1", "twins: 1"], ["rank: 1.5", "twins: 2"], ["rank: 1", "twins: 2.5"], ['rank: "1"', "twins: 2"]]) {
+      const result = readEquivalents(yamlEntry([...COMPLETE, ...fields]));
+      expect(result.entries, fields.join()).toEqual([]);
+      expect(result.problems.map((p) => p.code), fields.join()).toEqual(["EQUIVALENT_INVALID"]);
+      expect(result.problems[0]?.message, fields.join()).toContain("`rank` and `twins` go together");
+    }
   });
 
   const A = "src/a.ts";
   const MOVED = [mutant("Survived", "StringLiteral", STRYKER_TEXT, 40), mutant("Killed", "BooleanLiteral", "false", 1)];
   const A_SOURCE = source(50, { 40: '  const x = a ?? "";' });
-  const X_ENTRY = { file: A, line: 10, text: 'const x = a ?? "";', mutator: "StringLiteral", replacement: STRYKER_TEXT, reason: REASON };
+  const X_ENTRY = { file: A, text: 'const x = a ?? "";', mutator: "StringLiteral", replacement: STRYKER_TEXT, reason: REASON };
   const Y_ENTRY = { file: A, text: 'const y = a ?? "";', mutator: "StringLiteral", replacement: STRYKER_TEXT, reason: REASON };
 
   it("REQ-049/S-7/AC-2 a mutant that moved to another line is still matched by the text of its line", () => {
@@ -99,7 +101,7 @@ describe("REQ-049/S-7 an equivalent mutant is keyed by the text of its line", ()
     expect(result.equivalents).toBe(0);
     expect(result.score).toBe(50);
     expect(found(result.problems)).toEqual([
-      { code: "EQUIVALENT_STALE", message: 'no surviving mutant matches StringLiteral on "const x = a ?? "";"', path: A, line: 10 },
+      { code: "EQUIVALENT_STALE", message: 'no surviving mutant matches StringLiteral on "const x = a ?? "";"', path: A, line: 1 },
       { code: "EQUIVALENT_STALE", message: 'no surviving mutant matches StringLiteral on "const y = a ?? "";"', path: A, line: 1 },
     ]);
   });
@@ -138,39 +140,58 @@ describe("REQ-049/S-7 an equivalent mutant is keyed by the text of its line", ()
   const KILLED = mutant("Killed", "BooleanLiteral", "false", 1);
   const TWINS = [mutant("Survived", "BlockStatement", "{}", 10), mutant("Survived", "BlockStatement", "{}", 20), KILLED];
 
-  function cEntry(line?: number) {
+  function cEntry(rank?: number, twins = 2) {
     const entry = { file: C, text: CATCH, mutator: "BlockStatement", replacement: "{}", reason: REASON };
-    return line === undefined ? entry : { ...entry, line };
+    return rank === undefined ? entry : { ...entry, rank, twins };
   }
 
-  it("REQ-049/S-7/AC-4 an entry of a repeated line exempts only the mutant that starts at its line", () => {
-    const atTwenty = scoreMutants(report(C, TWINS, C_SOURCE), [cEntry(20)]);
-    expect(atTwenty.equivalents, "(a)").toBe(1);
-    expect(rounded(atTwenty.score), "(a)").toBe(50);
-    expect(atTwenty.problems, "(a)").toEqual([]);
+  it("REQ-049/S-7/AC-4 an entry of a repeated line exempts only the mutant of the line of its rank", () => {
+    const second = [mutant("Killed", "BlockStatement", "{}", 10), mutant("Survived", "BlockStatement", "{}", 20), KILLED];
+    const one = scoreMutants(report(C, second, C_SOURCE), [cEntry(2)]);
+    expect(one.equivalents, "(a)").toBe(1);
+    expect(one.problems, "(a)").toEqual([]);
 
-    const atTwentyOne = scoreMutants(report(C, TWINS, C_SOURCE), [cEntry(21)]);
-    expect(atTwentyOne.equivalents, "(b)").toBe(0);
-    expect(rounded(atTwentyOne.score), "(b)").toBe(33.33);
-    expect(atTwentyOne.problems.map((p) => p.code), "(b)").toEqual(["EQUIVALENT_STALE"]);
+    const other = scoreMutants(report(C, second, C_SOURCE), [cEntry(1)]);
+    expect(other.equivalents, "(b)").toBe(0);
+    expect(rounded(other.score), "(b)").toBe(66.67);
+    expect(other.problems.map((p) => p.code), "(b)").toEqual(["EQUIVALENT_STALE"]);
 
-    const noLine = scoreMutants(report(C, TWINS, C_SOURCE), [cEntry()]);
-    expect(noLine.equivalents, "(c)").toBe(0);
-    expect(rounded(noLine.score), "(c)").toBe(33.33);
-    expect(noLine.problems.map((p) => p.code), "(c)").toEqual(["EQUIVALENT_AMBIGUOUS"]);
-    expect(noLine.problems[0]?.message, "(c)").toContain("appears 2 times");
-    expect(noLine.problems[0]?.path, "(c)").toBe(C);
-    expect(noLine.problems[0]?.line, "(c)").toBe(1);
+    const noRank = scoreMutants(report(C, TWINS, C_SOURCE), [cEntry()]);
+    expect(noRank.equivalents, "(c)").toBe(0);
+    expect(rounded(noRank.score), "(c)").toBe(33.33);
+    expect(noRank.problems.map((p) => p.code), "(c)").toEqual(["EQUIVALENT_AMBIGUOUS"]);
+    expect(noRank.problems[0]?.message, "(c)").toMatch(/appears 2 times.*`rank`.*`twins: 2`/);
+    expect(noRank.problems[0]?.path, "(c)").toBe(C);
+    expect(noRank.problems[0]?.line, "(c)").toBe(1);
 
-    const both = scoreMutants(report(C, TWINS, C_SOURCE), [cEntry(10), cEntry(20)]);
+    const both = scoreMutants(report(C, TWINS, C_SOURCE), [cEntry(1), cEntry(2)]);
     expect(both.equivalents, "(d)").toBe(2);
     expect(both.score, "(d)").toBe(100);
     expect(both.problems, "(d)").toEqual([]);
+  });
 
-    const ownKilled = scoreMutants(report(C, [mutant("Survived", "BlockStatement", "{}", 20), KILLED], C_SOURCE), [cEntry(10)]);
-    expect(ownKilled.equivalents, "(e)").toBe(0);
-    expect(rounded(ownKilled.score), "(e)").toBe(50);
-    expect(ownKilled.problems.map((p) => p.code), "(e)").toEqual(["EQUIVALENT_STALE"]);
+  it("REQ-049/S-7/AC-4 the code above the twins moves and each entry still exempts its own mutant", () => {
+    const moved = [mutant("Killed", "BlockStatement", "{}", 13), mutant("Survived", "BlockStatement", "{}", 23), KILLED];
+    const result = scoreMutants(report(C, moved, source(28, { 13: CATCH, 23: CATCH })), [cEntry(2)]);
+    expect(result.equivalents).toBe(1);
+    expect(result.problems).toEqual([]);
+  });
+
+  it("REQ-049/S-7/AC-4 a third twin, a twin less or no line left makes the entry stale and exempts nothing", () => {
+    const third = [...TWINS, mutant("Survived", "BlockStatement", "{}", 15)];
+    const more = scoreMutants(report(C, third, source(25, { 10: CATCH, 15: CATCH, 20: CATCH })), [cEntry(2)]);
+    const less = scoreMutants(report(C, [mutant("Survived", "BlockStatement", "{}", 10), KILLED], source(25, { 10: CATCH })), [cEntry(1)]);
+    const none = scoreMutants(report(C, [mutant("Survived", "BlockStatement", "{}", 10), KILLED], source(25, { 10: "} catch (error) {" })), [cEntry(1)]);
+    for (const [result, score, message] of [
+      [more, 25, `appears 3 times in ${C}, not 2: find the mutant's line again, then correct \`rank\` and \`twins\``],
+      [less, 50, `appears 1 times in ${C}, not 2: if this line is the mutant's, remove \`rank\` and \`twins\``],
+      [none, 50, `no surviving mutant matches BlockStatement on "${CATCH}"`],
+    ] as const) {
+      expect(result.equivalents).toBe(0);
+      expect(result.score).toBe(score);
+      expect(result.problems.map((p) => p.code)).toEqual(["EQUIVALENT_STALE"]);
+      expect(result.problems[0]?.message).toContain(message);
+    }
   });
 
   it("REQ-049/S-7/AC-4 one entry exempts one mutant: a second survivor of the same line needs a second entry", () => {

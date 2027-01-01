@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
-    "lint": "eslint . --max-warnings 0 && node scripts/check-copies.ts",
+    "lint": "eslint . --max-warnings 0 --concurrency 2 && node scripts/check-copies.ts",
     "unused": "knip --check-suppressions --no-progress",
     "test": "node scripts/check-tests.ts && node scripts/check-toolchain-pins.ts && vitest run && vitest run -c vitest.integration.config.ts",
     "test:linux": "node scripts/check-tests.ts && node scripts/check-toolchain-pins.ts && node scripts/check-platform-tests.ts && vitest run && vitest run -c vitest.integration.linux.config.ts",
@@ -34,7 +34,7 @@
   },
   "pnpm": {
     "overrides": {
-      "minimatch@10.2.6": "11.0.10",
+      "minimatch@10.2.6": "11.0.25",
       "qs@6.15.1": "6.17.1"
     }
   }

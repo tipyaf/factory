@@ -3,6 +3,7 @@ import type { Problem } from "../../../src/spec/read.ts";
 import { DESIGNER_POLICY, designerPlan, designerPrompt, designerWritablePaths } from "../../../src/story/designer.ts";
 import { classifyEntries, type StagePolicy, type WalkEntry } from "../../../src/story/spec-stage.ts";
 import { ANSWERS, ANSWERS_TEXT, DECISIONS, DECISIONS_TEXT, DOMAIN, DOMAIN_TEXT, QUESTIONS, QUESTIONS_TEXT } from "../../support/design-dossier.ts";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 
 const REQ = ".factory/requests/REQ-010";
@@ -85,7 +86,7 @@ const RULES = [
 ];
 
 function prompt(turn: number, withDossier: boolean): string {
-  return designerPrompt({
+  return withoutCodes(designerPrompt({
     templates: repoTemplates(),
     request: "REQ-010",
     requestText: text(FRONT_MATTER, [...NEED, ...SCOPE, "Request body marker 4f2a.", "## Stories"]),
@@ -102,7 +103,7 @@ function prompt(turn: number, withDossier: boolean): string {
         ]
       : [],
     answers: withDossier ? { path: ANSWERS, text: ANSWERS_TEXT } : undefined,
-  });
+  }));
 }
 
 /** The lines strictly between `--- BEGIN <path> ---` and `--- END <path> ---`, each present once, BEGIN first. */
@@ -157,7 +158,7 @@ describe("REQ-032/S-5 the designer's paths, prompt and policy", () => {
     const first = prompt(1, false);
     expect(first).toContain("turn 1");
     expect(first.split("\n").map((line) => line.trim())).toContain("no dossier yet");
-    expect(first).not.toContain("BEGIN");
+    expect(first).not.toContain("--- BEGIN");
     expect(second).not.toContain("{{");
     expect(first).not.toContain("{{");
   });

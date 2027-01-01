@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { problem } from "../spec/common.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
 import { diffInputs, findSecrets, secretProblems, type SecretInput, type SecretRules } from "../check/secrets.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
 import { nodeFs } from "../cli/node-fs.ts";
@@ -18,6 +18,7 @@ import { listedPrs, mergedPr, openPrs, prBody, prDecision, type ListedPr, type O
 import { addedDependencies, type AddedResult } from "../check/added-dependencies.ts";
 import { workflowProblems } from "../check/box-ci.ts";
 import { requestStories } from "./amend.ts";
+import { FETCH_ENV, fetchRetrying } from "./fetch.ts";
 import { commitStateRecords, sameHeads, scannedDiff, type StateCommitOutcome } from "./state-commit.ts";
 import { runCommand } from "./story-tests.ts";
 
@@ -108,7 +109,7 @@ export async function openRequestPr(root: string, request: string, clock: () => 
   const decision = prDecision(request, head, steps, acceptance, (recorded) => passed.has(recorded));
   if (decision.kind === "refused") return { ok: false, problems: [decision.problem] };
   const compared = `refs/remotes/origin/${config.mainBranch}`;
-  const fetched = await git(["fetch", "--no-tags", "origin", `+refs/heads/${config.mainBranch}:${compared}`], root);
+  const fetched = await fetchRetrying(() => git(["fetch", "--no-tags", "origin", `+refs/heads/${config.mainBranch}:${compared}`], root, FETCH_ENV));
   const diff = fetched.code === 0 ? await git(["diff", "-z", "--name-only", "--no-renames", compared, head, "--", ".github"], root) : fetched;
   if (diff.code !== 0) return { ok: false, problems: [problem("PR_WORKFLOWS", `cannot compare ${head} with ${compared}; needs the user`, 1)] };
   const workflows = workflowProblems(diff.stdout.split("\0").filter((path) => path !== ""), "PR_WORKFLOWS");
@@ -177,7 +178,7 @@ async function publishPr(root: string, input: PrToPublish, clock: () => string):
   const notAccepted: RequestPrOutcome = { ok: false, problems: [problem("REQUEST_NOT_ACCEPTED", `${request} has no valid passing acceptance gate; run fx request check ${request}, which records it`, 1)] };
   if (!input.accepted && openPrs(before, same).kind === "none") return notAccepted;
   const push = await git(["push", "origin", `${head}:refs/heads/${branch}`], root);
-  if (push.code !== 0) return failed("PR_FAILED", push.stdout + push.stderr);
+  if (push.code !== 0) return failed("PR_FAILED", push.stdout + gitFailure(push));
   const found = await pushedPrs(root, input);
   if (!("kind" in found)) return found;
   if (found.kind === "other-head" || found.kind === "several") {
@@ -196,7 +197,7 @@ async function publishPr(root: string, input: PrToPublish, clock: () => string):
     // Another command may have moved the branch: only state commits on the checked head may follow it to origin.
     if (!(await sameHeads(root, tip)).has(head)) return notPushed(`${branch} moved since it was checked; run fx request check ${request}, then fx request pr ${request}`);
     const again = await git(["push", "origin", `${tip}:refs/heads/${branch}`], root);
-    if (again.code !== 0) return notPushed(`run fx request pr ${request} again: ${again.stderr}`);
+    if (again.code !== 0) return notPushed(`run fx request pr ${request} again: ${gitFailure(again)}`);
   }
   return { ok: true, url, head, already: recorded, state };
 }

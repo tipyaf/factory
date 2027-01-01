@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { requestAsJudged } from "../../../src/gate/notes-items.ts";
 import { readGateVerify } from "../../../src/story/config.ts";
 import { AGENT_FILES, exists, output, REQUEST, REQUEST_TEXT, withPlannerRepo, type PlannerRepo } from "../../support/planner-repo.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
@@ -206,7 +207,8 @@ describe("REQ-076/S-5 fx spec breakdown judges the Need before the planner", () 
 
       await expectOnlyVerifier(root, 1);
       const [prompt = ""] = await fake.prompts();
-      expect(prompt).toContain(REQUEST_TEXT.trim());
+      expect(prompt).toContain(requestAsJudged(REQUEST_TEXT, { written: false, lines: [] }).trim());
+      expect(prompt).toContain("Numbers.");
       expect(prompt).toContain((repoTemplates()["rule-need-described"] ?? "").trim());
       const judged = await stepsNamed(root, "need_judged");
       expect(judged).toHaveLength(1);

@@ -46,30 +46,40 @@ async function check(state: LotState, records: readonly GateRecord[] = RECORDS):
   for (const target of ["REQ-010/S-1", "REQ-010/S-2"]) {
     gates.push({ story: target, state, status: await gateStatus(records, target, ROOT, fs) });
   }
-  return docInvariants({ files: {}, lists: {}, commands: [], gates });
+  return docInvariants({ files: {}, lists: {}, commands: [], gates, plans: [] });
 }
 
 describe("gate freshness", () => {
-  it("REQ-044/S-6/AC-2 a specified request reports the story edited after its specs gate", async () => {
-    const problems = await check("specified");
+  it("REQ-044/S-6/AC-2 a specified or building request reports each story edited after its specs gate or with no passing one", async () => {
+    const edited = await check("specified");
 
-    expect(problems.map((problem) => problem.code)).toEqual(["EXIT_GATE_STALE"]);
-    expect(JSON.stringify(problems)).toContain("REQ-010/S-1");
-    expect(JSON.stringify(problems)).not.toContain("REQ-010/S-2");
+    expect(edited.map((problem) => problem.code)).toEqual(["EXIT_GATE_STALE"]);
+    expect(JSON.stringify(edited)).toContain("REQ-010/S-1");
+    expect(JSON.stringify(edited)).not.toContain("REQ-010/S-2");
+
+    const failed: GateRecord = { ...specsGate("REQ-010/S-2", S2), result: "fail" };
+    const both = await check("building", [specsGate("REQ-010/S-1", S1), failed]);
+
+    expect(both.map((problem) => problem.code)).toEqual(["EXIT_GATE_STALE", "EXIT_GATE_STALE"]);
+    expect(JSON.stringify(both)).toContain("REQ-010/S-1");
+    expect(JSON.stringify(both)).toContain("REQ-010/S-2");
   });
 
-  it("REQ-044/S-6/AC-2 a merged, built or pr_open request reports no stale gate", async () => {
+  it("REQ-044/S-6/AC-2 a merged, built or pr_open request reports no stale specs gate", async () => {
     for (const state of ["merged", "built", "pr_open"] as const) {
       expect.soft(await check(state), state).toEqual([]);
     }
   });
 
-  it("REQ-044/S-6/AC-2 a building request reports a story with no passing specs gate", async () => {
-    const failed: GateRecord = { ...specsGate("REQ-010/S-2", S2), result: "fail" };
-    const problems = await check("building", [specsGate("REQ-010/S-1", S1), failed]);
+  it("REQ-044/S-6/AC-2 an architecture edited after its gate is reported for its request", async () => {
+    const plan = `${REQ}/architecture.md`;
+    const record: GateRecord = { ...specsGate("REQ-010", REQUEST), stage: "architecture", fingerprints: { [REQUEST]: fingerprintText(FILES[REQUEST] ?? ""), [plan]: fingerprintText("# Plan\n") } };
+    const reported = async (text: string): Promise<readonly Problem[]> => {
+      const status = await gateStatus([record], "REQ-010", ROOT, memoryFs(absolute({ ...FILES, [plan]: text })));
+      return docInvariants({ files: {}, lists: {}, commands: [], gates: [], plans: [{ request: "REQ-010", status }] });
+    };
 
-    expect(problems.map((problem) => problem.code)).toEqual(["EXIT_GATE_STALE", "EXIT_GATE_STALE"]);
-    expect(JSON.stringify(problems)).toContain("REQ-010/S-1");
-    expect(JSON.stringify(problems)).toContain("REQ-010/S-2");
+    expect(await reported("# Plan\n")).toEqual([]);
+    expect(await reported("# Plan\nMore.\n")).toEqual([expect.objectContaining({ code: "EXIT_GATE_STALE", path: "REQ-010", message: expect.stringContaining("architecture gate") as string })]);
   });
 });

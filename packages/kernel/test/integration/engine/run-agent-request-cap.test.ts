@@ -65,6 +65,12 @@ describe("REQ-030/S-8 runAgent on a request target", () => {
       expect(runs).toHaveLength(2);
       expect(runs[0]?.["cost_computed"]).toBe(6);
       expect(runs[1]?.["target"]).toBe("REQ-010");
+
+      // The verifier of an amendment of a landed story is not stopped by what its build cost.
+      await appendLine(root, RUNS, { ...runRecord(6), target: "REQ-010/S-1", step: "green", agent: "developer" });
+      await appendLine(root, ".factory/state/steps.jsonl", { at: "2026-12-07T11:00:00.000Z", level: "L0", target: "REQ-010/S-1", step: "landed" });
+      const amendment = await runAgent({ ...INPUT, agent: "verifier", target: "REQ-010/S-1", step: "verify", root, workdir: root });
+      expect(amendment.ok, JSON.stringify(amendment)).toBe(true);
     }, CAPS);
   });
 

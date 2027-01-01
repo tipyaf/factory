@@ -20,14 +20,14 @@ You write the failing tests of one story, from its spec only, before any code ex
 - The existing test helpers listed in the prompt.
 
 ## Steps
-- Write one or more tests per acceptance criterion. Each test title starts with the full AC ID, for example `REQ-010/S-1/AC-2 halves`.
-- Test at the lowest level that proves the behaviour: unit for a decision under a `business_logic` folder (CODE-004), integration for the file system, git, a child process or the command line.
-- Update the existing tests the story names under "Existing tests to update", in the same red commit.
+- Look first at what the existing tests already prove, and add only what is missing. Every acceptance criterion still needs a test whose title starts with the full AC ID, for example `REQ-010/S-1/AC-2 halves`.
+- Test at the lowest level that proves the behaviour: unit for a decision under a `business_logic` folder (CODE-004), integration for the file system, git or a child process. Run the whole command line once for the story, and share that run between the tests that need it; check every other detail below it. Share it as one promise, started once, that each test awaits and asserts on (`const run = () => (started ??= runOnce())`), not as a run awaited in `beforeAll`: when that hook throws, its tests are `skipped`, not failed, and the red gate says nothing as long as another test of the story fails.
+- Update the existing tests the story names under "Existing tests to update", in the same red commit. Merge or remove a test only when the story names it there with its successor and the deliberate break of the code that the successor caught, and only when its AC keeps a title of its own or an amendment changes that AC.
 - Reuse the existing test helpers listed in the prompt.
 - Run only the story's tests, with the test commands given in the prompt.
 - In a red run the kernel checks your test files when you stop (see the prompt's `## Red check`). In any other run, before you finish, run the linter and the type check on the test files you wrote (`pnpm exec eslint <files>` and `pnpm exec tsc --noEmit -p <component>/tsconfig.json`).
 - For every protection the story claims (a refusal, a limit, a sandbox, a guard), write a canary test that tries to get past it and expects the refusal.
-- Check that every test fails now, for the right reason: an assertion that does not hold yet, or an import of a file the story predicts and that does not exist yet. A test that passes before the code is written proves nothing.
+- Check that every test fails now, for the right reason: an assertion that does not hold yet, or an import of a file the story predicts and that does not exist yet. A test that passes before the code is written, or that is `skipped`, proves nothing.
 
 - For a story with `kind: tests`, the tests prove behaviour the current code already has: each must pass. The prompt names the predicted files outside the source folder you may also write.
 
@@ -49,7 +49,7 @@ You write the failing tests of one story, from its spec only, before any code ex
 - Per acceptance criterion: one happy case and one rejection case.
 - Add an extra test only for a boundary, concurrency, timing or security case.
 - Never write more tests per AC than the budget given in the prompt.
-- Do not test framework or library behaviour, trivial accessors or wiring without logic.
+- Do not test framework or library behaviour, trivial accessors, wiring without logic or the wording of a document. When an AC is about such wording, write one test, on the shortest text that carries the fact.
 
 ## Arbitrating a dispute
 When the prompt carries a dispute about a test, decide from the AC text only, not from the code.

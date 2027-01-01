@@ -11,8 +11,8 @@ import { readProjectComponents } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
 import { judgeNeed } from "./need-judge.ts";
-import { removeInside, writeInside } from "./inside.ts";
-import { readExclude, restoreExclude, type ExcludeFile } from "./scope.ts";
+import { removeInside } from "./inside.ts";
+import { readExclude, readKeptExclude, restoreExclude, type ExcludeFile } from "./scope.ts";
 import { amendSpec } from "./amend.ts";
 import type { GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -21,6 +21,7 @@ import { requestChanged } from "../story/architect.ts";
 import { readGateVerify, readLoopConfig } from "../story/config.ts";
 import { breakdownChecklistProblems, breakdownPlan, breakdownPrompt, breakdownWritablePaths, PLANNER_POLICY } from "../story/planner.ts";
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
+import { giveRequest, type GivenRequest } from "./judged-request.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { linkDependencies } from "./start.ts";
@@ -62,6 +63,13 @@ export async function removeWorktree(root: string, worktree: string, branch: str
   await rm(worktree, { recursive: true, force: true });
   await git(["worktree", "prune"], root);
   await git(["branch", "-D", branch], root);
+}
+
+/** The worktree of one agent run on its own branch, made again from `from`, with the installed dependencies. */
+export async function freshWorktree(root: string, worktree: string, branch: string, from: string): Promise<void> {
+  await removeWorktree(root, worktree, branch);
+  await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, from], root);
+  await linkDependencies(root, worktree);
 }
 
 /** Undoes what hides a change from `git status`: a commit, the shared exclude file and untracked ignore files; returns the ignore files removed. */
@@ -109,7 +117,7 @@ interface Run {
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
-async function runInWorktree(input: PlannerInput, before: string, dossier: readonly DossierFile[], worktree: string): Promise<Run> {
+async function runInWorktree(input: PlannerInput, before: string, given: GivenRequest, dossier: readonly DossierFile[], worktree: string): Promise<Run> {
   const { root, request } = input;
   const none = (problems: readonly Problem[]): Run => ({ written: [], stories: 0, problems });
   const folder = `.factory/requests/${request}`;
@@ -129,7 +137,7 @@ async function runInWorktree(input: PlannerInput, before: string, dossier: reado
   const prompt = breakdownPrompt({
     request,
     requestPath: `${folder}/request.md`,
-    requestText: before,
+    requestText: given.prompt,
     components: config.components,
     rules,
     writablePaths,
@@ -152,7 +160,7 @@ async function runInWorktree(input: PlannerInput, before: string, dossier: reado
   const staged = await stageRequestFolder({ worktree, request, policy: PLANNER_POLICY, ...(input.followAny === undefined ? {} : { followAny: input.followAny }) });
   if (staged.problems.length > 0) return none(staged.problems);
   const requestFile = staged.files.find((file) => file.path === requestPath);
-  if (requestChanged(before, requestFile?.bytes.toString("utf8"))) return none([failure("BREAKDOWN_WRITE_PROTECTED", "the planner changed request.md; it may change none of it")]);
+  if (requestChanged(given.file, requestFile?.bytes.toString("utf8"))) return none([failure("BREAKDOWN_WRITE_PROTECTED", "the planner changed request.md; it may change none of it")]);
 
   const invalid = await invalidFiles(root, request, before, staged.files);
   if (invalid.length > 0) return none(invalid);
@@ -169,14 +177,12 @@ async function runInSandbox(input: PlannerInput, before: string, dossier: readon
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/planner`;
-  const excludeOriginal = await readExclude(root);
+  const excludeOriginal = await readKeptExclude(root);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-planner`);
   try {
-    await removeWorktree(root, worktree, branch);
-    await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
-    await linkDependencies(root, worktree);
-    await writeInside(worktree, `.factory/requests/${request}/request.md`, before);
-    return await runInWorktree(input, before, dossier, worktree);
+    await freshWorktree(root, worktree, branch, config.mainBranch);
+    const given = await giveRequest(root, worktree, request, before);
+    return await runInWorktree(input, before, given, dossier, worktree);
   } catch (error) {
     return { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {

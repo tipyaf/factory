@@ -3,8 +3,11 @@ import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeLiveRun } from "../../../src/engine/live-files.ts";
 import { readProcesses } from "../../../src/engine/process.ts";
+import { clean } from "../../../src/loop/clean.ts";
+import { takeLockIn } from "../../../src/state/held-lock.ts";
 import { branchesLeft, branchOf, fileOf, INTEGRATION, itemLines, reflogOnlyCommit, signedReflogCommit, stateOf, withCleanRepo, type CleanRepo } from "../../support/clean-repo.ts";
 import { hidingFilter, latin1File, processFilter } from "../../support/hiding-filter.ts";
+import { duringListLockWait, watchListLock } from "../../support/list-lock.ts";
 import { folderWithFile, lock } from "../../support/locked-folders.ts";
 import { onCall, refOf, refsOf, scriptedGit } from "../../support/origin-repo.ts";
 import { deadPid, leaseByHand, lines, output } from "../../support/schedule-guard.ts";
@@ -151,9 +154,12 @@ describe("fx clean --apply", () => {
       const worktree = await usedWorktree(repo);
       await reflogOnlyCommit(worktree);
       const before = await mainAndRemote(repo);
+      const watch = await watchListLock(join(repo.root, "..", "watch"), worktree);
 
-      const result = await fx(["clean", "--apply"], repo.root, { FX_ACTOR: "" });
+      const result = await fx(["clean", "--apply"], repo.root, { FX_ACTOR: "", ...watch.env });
       expect(result.code, output(result)).toBe(0);
+      // It frees the lock once, after the removal: no other taker comes between the check and the removal.
+      expect(await watch.freed()).toEqual(["gone"]);
       expect(await branchesLeft(repo.root)).toEqual([]);
       expect(await exists(worktree)).toBe(false);
       expect(await git(["worktree", "list", "--porcelain"], repo.root)).not.toContain("REQ-010-S-1");
@@ -200,6 +206,67 @@ describe("fx clean --apply", () => {
     });
   });
 
+  it("REQ-080/S-1/AC-3 keeps an ignored file written while the removal waits for the lock of the list of worktrees", async () => {
+    await withCleanRepo({ stories: ["S-1"] }, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      const file = join(worktree, ".env");
+
+      const result = await duringListLockWait(repo.root, () => fx(["clean", "--apply"], repo.root), () => writeFile(file, "KEY=value\n"));
+      expect(result.code, output(result)).toBe(0);
+      expect(await readFile(file, "utf8")).toBe("KEY=value\n");
+      const item = itemLines(result.stdout).find(({ kind }) => kind === "worktree");
+      expect(item?.verb, output(result)).toBe("keep");
+      expect(item?.line).toContain(".env");
+      expect(await branchesLeft(repo.root)).toContain(branchOf("S-1"));
+    });
+  });
+
+  it("REQ-080/S-1/AC-4 keeps a commit made on a detached HEAD while the removal waits for the lock", async () => {
+    await withCleanRepo({ stories: ["S-1"] }, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      await git(["checkout", "-q", "--detach"], worktree);
+      let made = "";
+
+      const result = await duringListLockWait(repo.root, () => fx(["clean", "--apply"], repo.root), async () => {
+        await git(["commit", "-q", "--allow-empty", "-m", "docs: on no branch"], worktree);
+        made = await git(["rev-parse", "HEAD"], worktree);
+      });
+      expect(result.code, output(result)).toBe(0);
+      expect(await exists(worktree), output(result)).toBe(true);
+      expect(await git(["rev-parse", "HEAD"], worktree)).toBe(made);
+      const item = itemLines(result.stdout).find(({ kind }) => kind === "worktree");
+      expect(item?.verb, output(result)).toBe("keep");
+      expect(item?.line).toContain("its head moved");
+    });
+  });
+
+  it("REQ-080/S-1/AC-2 a lock of the list of worktrees that stays held keeps the worktree and its branches, and says why", async () => {
+    await withCleanRepo({ stories: ["S-1"] }, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      const held = await takeLockIn(join(repo.root, ".git", "fx-locks"), "worktrees", 1000);
+      expect(held).toBeDefined();
+      try {
+        const { problems } = await clean(repo.root, true, 200);
+        expect(problems.map((problem) => problem.code)).toEqual(["CLEAN_FAILED"]);
+        expect(problems[0]?.message).toContain("the lock of the list of worktrees is still held");
+        expect(await exists(worktree)).toBe(true);
+        expect(await branchesLeft(repo.root)).toEqual([branchOf("S-1"), INTEGRATION]);
+      } finally {
+        held?.release();
+      }
+
+      // A git that fails without a word, then one that is killed: each still gives a reason.
+      const wordless = await scriptedGit(join(repo.root, "..", "wordless"), { before: onCall('*" worktree remove "*', "exit 3") });
+      const refused = await fx(["clean", "--apply"], repo.root, wordless);
+      expect(output(refused)).toContain(`${worktree} was not removed: git ended with code 3`);
+      // Its filters are not known either, so none of its files is read.
+      const killed = await scriptedGit(join(repo.root, "..", "killed"), { before: onCall('*" config --null --name-only "*', "kill -9 $$") });
+      const kept = await fx(["clean", "--apply"], repo.root, killed);
+      expect(itemLines(kept.stdout).find(({ kind }) => kind === "worktree")?.line, output(kept)).toContain("it cannot be checked: git config failed: git was killed by SIGKILL");
+      expect(await exists(worktree)).toBe(true);
+    });
+  });
+
   it("REQ-080/S-1/AC-3 keeps each worktree that holds work kept nowhere else, with its branch, and names what keeps it", async () => {
     const edited = "export const n = 2;\n";
     const marked = (flag: string, story: string) => async (worktree: string): Promise<void> => {
@@ -214,6 +281,15 @@ describe("fx clean --apply", () => {
       "S-5": { make: marked("--assume-unchanged", "S-5"), named: fileOf("S-5") },
       "S-6": { make: (worktree) => git(["init", "-q", join(worktree, "node_modules", "dep")], worktree), named: "node_modules/dep" },
       "S-7": { make: (worktree) => git(["worktree", "lock", worktree], worktree), named: "lock" },
+      // Git's output is cut at 64 MiB, and it has then said nothing of an error.
+      "S-8": {
+        make: async (worktree) => {
+          await writeFile(join(worktree, fileOf("S-8")), Buffer.alloc(64 * 1024 * 1024 + 1));
+          await git(["add", "--", fileOf("S-8")], worktree);
+          await writeFile(join(worktree, fileOf("S-8")), edited);
+        },
+        named: "it cannot be checked: git cat-file failed: stdout maxbuffer length exceeded",
+      },
     };
     await withCleanRepo({ stories: Object.keys(cases) }, async (repo) => {
       for (const [story, { make }] of Object.entries(cases)) await make(await repo.addWorktree(story));
@@ -368,6 +444,10 @@ describe("fx clean --apply", () => {
       expect(await stateOf(repo)).toEqual(before);
 
       await repo.origin.become("up");
+      const killed = await scriptedGit(join(repo.root, "..", "killed"), { before: onCall('*" ls-remote "*', "kill -9 $$") });
+      const unanswered = await fx(["clean", "--apply"], repo.root, killed);
+      expect(output(unanswered)).toContain("CLEAN_REMOTE_UNKNOWN origin does not give the commit of main: git was killed by SIGKILL");
+
       const ahead = await repo.origin.advance({ "ahead.txt": "ahead\n" });
       const advanced = await stateOf(repo);
       const unfetched = await fx(["clean", "--apply"], repo.root);

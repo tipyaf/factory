@@ -8,13 +8,14 @@ Copied code, unused code, import cycles, functions that are too complex or too l
 |---|---|---|---|
 | A function above complexity 25, or longer than 100 lines | ESLint | `eslint.config.js` | `packages/*/src`, `scripts/*` |
 | A `switch` that forgets a value, an array callback that returns nothing, a loop that can run once only, a loop condition that never changes | ESLint | `eslint.config.js` | all linted files, tests included; the `switch` rule on `.ts` files only |
+| A test that a condition can leave out: `it`, `test`, `describe` or `suite` under an `if`, a `? :`, a `&&`, `\|\|` or `??`, a `case`, or after a `return`, `break` or `continue` | ESLint, rule `factory/no-conditional-test` | `eslint.config.js`, whose comment lists what the rule does not see | test files and the files of the `test` folders |
 | Copied code | jscpd | `.jscpd.json` | the sources of the packages, not the tests |
 | Unused file, export, type or dependency; import cycle | Knip | `knip.json` | everything |
 
 | Command | What it runs | Where |
 |---|---|---|
 | `node scripts/lint-changed.ts <file> ...` | ESLint on these files (on all when a setting is among them), then the copied code | in a story and in a request check, by rule CODE-001 of the profile |
-| `pnpm lint` | ESLint on all files, then the copied code | before a merge: a type changed in one file can make a line of another file wrong |
+| `pnpm lint` | ESLint on all files, in two workers (one process alone runs out of memory in the box), then the copied code | before a merge: a type changed in one file can make a line of another file wrong |
 | `pnpm unused` | Knip | in a request check, in the preflight, in CI and in the box. Not in a story: an export made for the next story is still unused there |
 
 `node scripts/gate-canaries.ts` proves that each kind of defect is still refused: it runs these commands, with the real settings, on a small project that holds the defect and on one that does not.
@@ -29,13 +30,13 @@ A finding that was corrected leaves an entry that matches nothing, and that is r
 
 | List | Command |
 |---|---|
-| `eslint-suppressions.json` | `pnpm exec eslint . --prune-suppressions` |
+| `eslint-suppressions.json` | `pnpm exec eslint . --concurrency 2 --prune-suppressions` |
 | `.knip-suppressions.json` | `pnpm exec knip --prune-suppressions` |
 | `.jscpd-baseline.json` | `node scripts/check-copies.ts --update` |
 
 ### Accept a finding
 
-Only when the correction would make the code worse. Two steps, both in the same pull request:
+Only when the correction would make the code worse: the code is right as it is, and the reason says why. It is never a way to correct later ([ADR-0079](../decisions/ADR-0079-no-legacy.md)). Two steps, both in the same pull request:
 
 1. Add the finding to the list of its tool. ESLint: `pnpm exec eslint <file> --suppress-rule <rule>`. Copied code: `node scripts/check-copies.ts --update`. Knip: write the entry by hand.
 2. Say why in `.factory/quality/accepted.yaml`, one entry for each new or higher count:
@@ -59,7 +60,7 @@ accept:
 | `ACCEPTED_LIST_INVALID` | a list does not have the form of its tool |
 | `ACCEPTED_LIST_MISSING` | a list was removed: empty it instead |
 
-A list that the base does not have yet is a start: it needs no reason.
+A list that the base does not have yet is a start: the command asks for no reason and only gives the number of its entries. The rule stays the same ([ADR-0079](../decisions/ADR-0079-no-legacy.md)): each entry is code that is right as it is, and a known defect is corrected, not listed.
 
 ## Which checks a change needs
 
@@ -87,4 +88,4 @@ Who follows the table:
 - `fx box ci`, with the table of `main`: see [the factory box](../install/factory-box.md).
 - Hosted CI (`.github/workflows/ci.yml`), on a pull request onto `main`. Each of the three parts first runs `.github/scripts/scope.sh`, which asks the kernel and the table of the base commit (the first parent of the test merge that CI checks out). For a document that no test reads the parts run no command; for a tested document they run its tests only, the unit tests in the part of the unit tests and the others in the first integration part. The `secrets` job is whole for every kind. The parts and the required check still end in success, so the ruleset and `scripts/merge.ts` see the same checks for every kind. A pull request onto another branch, a push on `main`, a manual run and any doubt run everything: GitHub starts no run when only the base branch changes, so a reduced result must never be one of a comparison with another branch. The summary of the run says the kind, why and what did not run. The decision is per pull request, not per check: a change of code runs every command of the parts. The workflow and the script are those of the pull request, as for every workflow of a pull request; a change of them is code.
 - `scripts/preflight.sh`, with the table of `origin/main`. Its step `scope` names the kind and why; a check that is not needed is `skip not needed for this change`, and a tested document runs its tests only. `scripts/preflight-check.ts` does not read the table again: it accepts that skip for `sast` and the other light steps also when the kind is `code`, so the reviewer reads the skipped steps in the block.
-- `scripts/merge.ts`, to know whether a pull request is code, which also needs CodeQL, no open alert, the macOS proof and a head that holds `main`. It asks the kernel of `main` with the table `main` has now, on the result of the merge. A pull request that changes the table is code, and its own version acts only after its merge. No clear answer is code too.
+- `scripts/merge.ts`, to know whether a pull request is code, which also needs CodeQL, no open alert, the macOS proof, a head that holds `main` and `fx check sast` with 0 problems, which the script runs itself on the Mac. It asks the kernel of `main` with the table `main` has now, on the result of the merge. A pull request that changes the table is code, and its own version acts only after its merge. No clear answer is code too. The SAST rules and the pin of Opengrep are those of `main` too. A change of the SAST rules or of the pin of Opengrep that changes what is found carries its change of `.factory/security/sast-baseline.yaml`, so that the commit's own `check sast` (preflight, box, the exception procedure) is green. `scripts/merge.ts` scans with the rules and the pin of `main` and refuses it (`SAST_BASELINE_INVALID`, `SAST_BASELINE_STALE`, `SAST_BASELINE_COUNT` or `SAST_FINDING`). This is on purpose: no pull request passes the gate by changing its judge. A person then decides: a security review, every other condition of `scripts/merge.ts` met, that refusal the only one left, and the person's explicit yes before a merge outside the script. A change of the rules that changes nothing that is found passes as usual. For a new pin that decision does not apply: the pin is in a `package.json`, so the box refuses the commit (`install config changed`) before any check, and that refusal stays. A new pin goes by the exception procedure of `docs/install/going-private.md`, where the user merges. The baseline is the pull request's own, so an entry added there is seen by the review only. After the merge of a new pin, the Mac needs that Opengrep.

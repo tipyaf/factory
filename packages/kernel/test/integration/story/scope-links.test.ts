@@ -7,10 +7,10 @@ import { BINARY, OUTSIDE_TEXT, put, textOf, withLinkRepo, type LinkRepo } from "
 const WRITABLE = [".fx/review.yaml"];
 
 /** The kernel's snapshot, then `run` in place of an agent, then the kernel's restore. */
-async function around(repo: LinkRepo, run: () => Promise<void>): Promise<string[]> {
+async function around(repo: LinkRepo, run: () => Promise<void>, writable: readonly string[] = WRITABLE): Promise<string[]> {
   const before = await takeSnapshot(repo.worktree);
   await run();
-  return restoreOutOfScope(repo.context, () => "2026-01-01T00:00:00.000Z", before, WRITABLE, "reviewer");
+  return restoreOutOfScope(repo.context, () => "2026-01-01T00:00:00.000Z", before, writable, "reviewer");
 }
 
 async function untouched(repo: LinkRepo): Promise<void> {
@@ -138,6 +138,19 @@ describe("the restore after a run stays inside the worktree (hotfix after checkp
       await around(repo, () => writeFile(file, "changed"));
       expect(await readFile(file)).toEqual(BINARY);
       expect((await stat(file)).mode & 0o777).toBe(0o755);
+    });
+  });
+
+  it("leaves an ignore file the run may change, and what it hides, when another change is taken back", async () => {
+    await withLinkRepo(async (repo) => {
+      const paths = await around(repo, async () => {
+        await put(repo.worktree, "docs/.gitignore", "dist/\r\n");
+        await put(repo.worktree, "docs/dist/made.js", "made\n");
+        await put(repo.worktree, "src/a.ts", "changed\n");
+      }, ["docs/.gitignore"]);
+      expect(paths).toEqual(["src/a.ts"]);
+      const texts = await Promise.all(["docs/.gitignore", "docs/dist/made.js", "src/a.ts"].map((path) => textOf(join(repo.worktree, path))));
+      expect(texts).toEqual(["dist/\r\n", "made\n", "export const a = 1;\n"]);
     });
   });
 

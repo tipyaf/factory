@@ -98,6 +98,11 @@ mkdir -p "$STATE" "$CONF"
 # then leaves none and `fx box status` says the box is behind (`limactl start` exits 0 even when this script fails). The old
 # one is kept beside it for the steps that compare with the previous version.
 if [ -f "$STATE/recipe-version" ]; then mv -f "$STATE/recipe-version" "$STATE/recipe-version.previous"; fi
+# The version that starts now, kept when this provision fails: `fx box` then still refuses to put an older recipe on a box that
+# a newer one has begun to change. Written whole or not at all, and before the first change of the machine.
+printf '%s\n' "$RECIPE_VERSION" > "$STATE/.recipe-version.started.new"
+sync "$STATE/.recipe-version.started.new" # else a power cut after the rename could leave an empty record
+mv -f "$STATE/.recipe-version.started.new" "$STATE/recipe-version.started"
 SECRETS="$CONF/secrets"
 INBOX="$STATE/inbox"
 INBOX_KEY_DIR="$CONF/inbox-key"
@@ -247,7 +252,7 @@ fi
 # The box marker (REQ-051 S-1): the kernel reads it to know that it runs in a box. A regular file owned by root, not writable by
 # anyone else, under root's folder; `dev` cannot create or change it. Written to a new name and moved, so no reader sees half a file.
 printf 'factory-box\n' > "$CONF/.box.new"; chown root:root "$CONF/.box.new"; chmod 0644 "$CONF/.box.new"; mv -f "$CONF/.box.new" "$CONF/box"
-# Managed settings of the pinned Claude Code: its `sandbox.bwrapPath` is honored only from here (checked in the 2.1.307 binary: "Only honored
+# Managed settings of the pinned Claude Code: its `sandbox.bwrapPath` is honored only from here (checked in the 2.1.358 binaries: "Only honored
 # from admin-controlled managed settings"), so an agent's PATH cannot choose which bwrap the agent's own sandbox runs.
 install -d -o root -g root -m 0755 /etc/claude-code
 printf '{\n  "sandbox": { "bwrapPath": "/usr/bin/bwrap" }\n}\n' > /etc/claude-code/.managed-settings.new

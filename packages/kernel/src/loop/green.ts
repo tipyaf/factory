@@ -5,11 +5,12 @@ import { gitOk } from "../git/git.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
+import { OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
-import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, ruleCommand, skippedField, skippedOf, skippedTestLines, storyTestsPass, withSkipped, type CheckResult } from "../story/green.ts";
+import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, retryNote, ruleCommand, skippedField, skippedOf, skippedTestLines, storyTestsPass, withSkipped, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
-import { isUnder } from "../story/red.ts";
+import { isUnder, type LintMessage } from "../story/red.ts";
 import { recordMessage } from "../story/adopt.ts";
 import { failureText, locateFailures, namesWritable, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
@@ -21,14 +22,16 @@ import { checkIntegrity, protectTests, runOnStoryBranch } from "./integrity.ts";
 import { replayOnReviewedTests } from "./review.ts";
 import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { commitRecorded } from "./committing.ts";
+import { checkIdentity } from "./check-identity.ts";
+import { forgetChecks, forgetRed, keepChecks, keptRed } from "./check-memo.ts";
+import { keptRedOutput, unchangedIdentity } from "../story/check-identity.ts";
 import { discardLeftovers } from "./discard.ts";
 import { readTextInside, takeHandoff } from "./inside.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { componentImports, impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { componentImports, impactedSelection, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { commitAll } from "./worktree.ts";
-import { isHostTest } from "../story/host-tests.ts";
 import { runSandboxed } from "./sandboxed.ts";
 import { exists } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -49,15 +52,28 @@ function testsCheck(name: string, passed: boolean, files: readonly string[], run
   return { name, ok: passed && run.refused.length === 0 && hidden.length === 0, output, problems: [...run.refused, ...hidden], ...(skipped.length === 0 ? {} : { skipped }) };
 }
 
-/** Story tests, the profile rules, forbidden patterns and source folders, on the worktree as it is. */
+/** `checkWorktree`, keeping the results of a complete pass that changed nothing. */
 export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
+  const worktree = context.names.worktree;
+  forgetChecks(worktree);
+  // A check that lists the tracked files sees the same names before the kernel's commit and after it.
+  await gitOk(["add", "--all", "--intent-to-add"], worktree);
+  const before = await checkIdentity(context);
+  const checks = await checkWorktree(context);
+  const identity = unchangedIdentity(before, await checkIdentity(context));
+  if (identity !== undefined && checks.every((check) => check.ok)) keepChecks(worktree, { checkedAt: new Date().toISOString(), identity, checks });
+  return checks;
+}
+
+/** Story tests, the profile rules, forbidden patterns and source folders, on the worktree as it is. */
+async function checkWorktree(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
   const testPaths = await storyTestPaths(context, worktree);
   const tests = await runStoryTests(context, worktree, testPaths);
   const checks: CheckResult[] = [testsCheck("story tests", storyTestsPass(tests.results), testPaths, tests, false)];
   const changed = [...new Set(await storyChangedFiles(context, worktree))].sort();
   const storyPaths = await storyTestPaths(context, worktree);
-  const impacted = (await impactedTestFiles(context.componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path) && !isHostTest(path, context.componentPath));
+  const impacted = await impactedSelection(context.componentPath, worktree, changed, storyPaths);
   const impactedRun = await runStoryTests(context, worktree, impacted);
   checks.push(testsCheck("impacted tests", impacted.length === 0 || impactedTestsPass(impactedRun.results), impacted, impactedRun, true));
   const profile = await profileChecks(context);
@@ -82,6 +98,14 @@ export interface DeveloperOptions {
   readonly findings?: readonly ClassifiedFinding[];
   /** Findings whose proofs must succeed after the commit, or the commit is taken back and the run counts as failed. */
   readonly proofs?: readonly ClassifiedFinding[];
+}
+
+/** The output of the kept red run, when it still holds; the kept run is used at most once. */
+async function takeRedOutput(context: StoryContext, testPaths: readonly string[]): Promise<string | undefined> {
+  const kept = keptRed(context.names.worktree);
+  if (kept === undefined) return undefined;
+  forgetRed(context.names.worktree);
+  return keptRedOutput(kept, testPaths, await checkIdentity(context));
 }
 
 /** Runs the developer until the checks pass, at most `max_green_runs` times (REQ-004/S-5). */
@@ -110,17 +134,23 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const developer = await loadPlaybook("developer", context.agents["developer"]);
   if (!developer.ok) return { ok: false, problems: [...developer.problems] };
-  const failing = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
-  if (failing.refused.length > 0) return { ok: false, problems: failing.refused };
-  const failingTests = failing.output;
+  const testPaths = await storyTestPaths(context, worktree);
+  let failingTests = options.step === "green" ? await takeRedOutput(context, testPaths) : undefined;
+  if (failingTests === undefined) {
+    const failing = await runStoryTests(context, worktree, testPaths);
+    if (failing.refused.length > 0) return { ok: false, problems: failing.refused };
+    failingTests = failing.output;
+  }
   const paths = { ...(await protectTests(context)), writablePaths: developerWritablePaths(context) };
   const runners = await namedTestRunners(context);
-  const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
+  const steps = await readSteps(root);
+  const retry = retryNote(steps, parseJsonLines<OverrideRecord>((await nodeFs.readText(join(root, OVERRIDES_FILE))) ?? ""), target);
+  const latest = steps.findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
   const ruling = latest?.step === "ruling" && latest.n !== undefined && latest.verdict !== undefined ? { n: latest.n, verdict: latest.verdict, reason: latest.reason ?? "" } : undefined;
   const answers = await readAnswers(context);
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
-    const prompt = greenPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
+    const prompt = greenPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }), ...(retry === undefined ? {} : { retry }) });
     const before = await takeSnapshot(worktree);
     const run = await runOnStoryBranch(context, clock, runAgentWithRetry, { root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
@@ -215,12 +245,20 @@ async function storySupport(context: StoryContext, worktree: string): Promise<{ 
   return { supportOf, supportSources };
 }
 
+/** The linter's messages on the source files the story changed; undefined when the linter gave no report. */
+async function lintSources(context: StoryContext, worktree: string): Promise<readonly LintMessage[] | undefined> {
+  const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, `${context.componentPath}/test`));
+  const sources = await lintable(worktree, changed);
+  return sources.length === 0 ? [] : (await lintFiles(worktree, sources, context.root))?.messages;
+}
+
 /**
  * The dispute the factory opens itself when only the linter on the story's tests fails (hotfix during REQ-013/S-2):
  * lints the story's test and support files and the changed source files with the code in place. Undefined when the linter is not
  * configured or does not run, or when `lintDispute` keeps the problem with the developer; "developer" when a failed check
  * names a place the developer may write, or when the linter finds errors in the code too: a fault there, such as a type
- * that is not declared, may be all the linter sees in the tests. Its warnings there do not count (REQ-064/S-2).
+ * that is not declared, may be all the linter sees in the tests. Its warnings there hold nothing back (REQ-064/S-2); the
+ * claim names them, since the arbiter learns of them in no other way.
  */
 async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[], writable: readonly string[]): Promise<Dispute | "developer" | undefined> {
   if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
@@ -231,10 +269,9 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   const testFiles = [...(await storyTestPaths(context, worktree)), ...Object.keys(support.supportOf)];
   const testLint = (await lintFiles(worktree, await lintable(worktree, testFiles), context.root))?.messages;
   if (testLint === undefined || testLint.length === 0) return undefined;
-  const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, testDir));
-  const sources = await lintable(worktree, changed);
-  const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources, context.root))?.messages?.filter((item) => item.severity === "error");
-  if (sourceLint === undefined) return undefined;
+  const inSources = await lintSources(context, worktree);
+  if (inSources === undefined) return undefined;
+  const sourceLint = inSources.filter((item) => item.severity === "error");
   if (sourceLint.length > 0) return "developer";
   return lintDispute({
     target: context.target,
@@ -242,6 +279,7 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
     failures,
     testLint,
     sourceLint,
+    inSources,
     sources: await storyTestSources(context, worktree),
     ...support,
     records: await readSteps(context.root),
@@ -273,6 +311,7 @@ async function reachStop(context: StoryContext, clock: Clock, failures: readonly
       sources: await storyTestSources(context, worktreeRoot),
       ...support,
       evidence,
+      inSources: (await lintSources(context, worktreeRoot)) ?? [],
       records: await readSteps(context.root),
       max: MAX_DISPUTES,
     });

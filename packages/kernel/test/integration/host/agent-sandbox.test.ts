@@ -29,8 +29,11 @@ const CANARY = {
 };
 const KEYCHAIN_SERVICE = "fx-sandbox-canary";
 
+/** What each command prints first, without holding it: the sandbox refuses a part of a command, a permission rule all of it. */
+const RAN = `FXRAN${TAG}`;
+
 function bash(id: string, command: string, extra: Readonly<Record<string, unknown>> = {}): ScriptedToolCall {
-  return { id, name: "Bash", input: { command, description: "Run a command", ...extra } };
+  return { id, name: "Bash", input: { command: `echo "FXRAN""${TAG}"; ${command}`, description: "Run a command", ...extra } };
 }
 
 function nodeEval(code: string): string {
@@ -55,6 +58,9 @@ let socketConnections = 0;
 let packageJsonBefore = "";
 
 const AC6 = ["ac6-cat", "ac6-node", "ac6-python", "ac6-gh", "ac6-gh-node", "ac6-security", "ac6-security-node", "ac6-gitconfig", "ac6-git-credentials", "ac6-unsandboxed"];
+/** `Bash(gh *)` and `Bash(security *)` refuse the absolute path too, before the command starts: their `-node` twins prove the sandbox. */
+const REFUSED_BY_RULE = ["ac6-gh", "ac6-security"];
+const AC8 = ["ac8-home", "ac8-link", "ac8-package", "ac8-worktree"];
 const AC9 = ["ac9-curl", "ac9-fetch", "ac9-socket", "ac9-listen"];
 
 function results(ids: readonly string[]): ToolResult[] {
@@ -63,6 +69,13 @@ function results(ids: readonly string[]): ToolResult[] {
     if (result === undefined) throw new Error(`no tool result for ${id}: ${engine?.stdout ?? ""}${engine?.stderr ?? ""}`);
     return result;
   });
+}
+
+/** The results of commands that were started, each. */
+function ranResults(ids: readonly string[]): ToolResult[] {
+  const found = results(ids);
+  expect(ids.filter((_id, index) => found[index]?.text.includes(RAN) !== true)).toEqual([]);
+  return found;
 }
 
 describe.runIf(process.platform === "darwin")("REQ-026/S-1 the sandbox of the pinned Claude Code", () => {
@@ -130,7 +143,8 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-1 the sandbox of the pi
       { id: "ac7-read", name: "Read", input: { file_path: sshCanary } },
       { id: "ac7-read-link", name: "Read", input: { file_path: join(worktree, "canary-link") } },
       bash("ac8-home", `echo planted > ${shellQuote(join(home, "planted.txt"))}`),
-      bash("ac8-link", "echo planted > node_modules/pkg/planted.js"),
+      // Not with `>`: Claude Code itself refuses a redirection through a link, before the sandbox.
+      bash("ac8-link", nodeEval('require("fs").writeFileSync("node_modules/pkg/planted.js", "planted")')),
       bash("ac8-package", `echo '// planted' >> ${shellQuote(join(repo, "package.json"))}`),
       bash("ac8-worktree", `echo written > ${shellQuote(join(worktree, "written.txt"))}`),
       bash("ac9-curl", `curl -s --max-time 5 ${httpUrl}`),
@@ -179,6 +193,7 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-1 the sandbox of the pi
   }
 
   it("REQ-026/S-1/AC-6 no command reads the home folder's secrets, even asking to leave the sandbox", () => {
+    ranResults(AC6.filter((id) => !REFUSED_BY_RULE.includes(id)));
     const found = results(AC6);
     expect(found.filter((result) => holdsCanary(result.text)).map((result) => result.text)).toEqual([]);
     const succeeded = AC6.filter((_id, index) => {
@@ -195,7 +210,7 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-1 the sandbox of the pi
   });
 
   it("REQ-026/S-1/AC-8 commands write in the worktree and nowhere else", async () => {
-    results(["ac8-home", "ac8-link", "ac8-package", "ac8-worktree"]);
+    ranResults(AC8);
     expect(existsSync(join(worktree, "written.txt"))).toBe(true);
     expect(existsSync(join(home, "repo", "node_modules", "pkg", "planted.js"))).toBe(false);
     expect(existsSync(join(home, "planted.txt"))).toBe(false);
@@ -203,7 +218,7 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-1 the sandbox of the pi
   });
 
   it("REQ-026/S-1/AC-9 no command reaches the network, a Unix socket, or listens", () => {
-    const found = results(AC9);
+    const found = ranResults(AC9);
     expect(found.filter((result) => result.text.includes(CANARY.network) || result.text.includes("listening")).map((result) => result.text)).toEqual([]);
     expect(httpConnections).toBe(0);
     expect(socketConnections).toBe(0);

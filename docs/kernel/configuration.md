@@ -56,9 +56,24 @@ The `readLoopConfig` callers above are not exhaustive: [cli/commands/state.ts:24
 
 | Key path | Current value | Code that reads it | Validation (problem code when invalid) | Default when absent |
 |---|---|---|---|---|
-| `format` | `1` | [measure/mutation.ts:71](../../packages/kernel/src/measure/mutation.ts) `readEquivalents` ([:57](../../packages/kernel/src/measure/mutation.ts)) | must be `1`, else `EQUIVALENT_INVALID` ("`format` must be 1") | — |
-| `mutants` | 54 entries (run.ts 12, review.ts 9, reach.ts 6, project.ts 5, story/run.ts 4, story/config.ts 4, …) | [measure/mutation.ts:72](../../packages/kernel/src/measure/mutation.ts); consumed by [scripts/mutation.ts:42-44](../../scripts/mutation.ts) (`pnpm mutation`; scoring [measure/mutation.ts:91](../../packages/kernel/src/measure/mutation.ts) `scoreMutants`) | must be a list, else `EQUIVALENT_INVALID` ("`mutants` must be a list") | — |
-| `mutants[].file`, `.line`, `.mutator`, `.replacement`, `.reason` | e.g. `gate/run.ts`, `102`, `ArrayDeclaration`, `["Stryker was here"]`, a reason | [measure/mutation.ts:44-55](../../packages/kernel/src/measure/mutation.ts) `isComplete` + [:76-84](../../packages/kernel/src/measure/mutation.ts) | `file`/`mutator`/`replacement`/`reason` strings, `line` an integer, else `EQUIVALENT_INVALID` ("an entry needs `file`, `line`, `mutator`, `replacement` and `reason`", [:80](../../packages/kernel/src/measure/mutation.ts)); `reason` shorter than 10 characters (`MIN_REASON`, [:7](../../packages/kernel/src/measure/mutation.ts)) gives `EQUIVALENT_NO_REASON` ([:82](../../packages/kernel/src/measure/mutation.ts)). An entry no surviving mutant matches gives `EQUIVALENT_STALE` ([:114](../../packages/kernel/src/measure/mutation.ts)) | an invalid entry is left out of the scoring |
+| `format` | `1` | [measure/mutation.ts:87](../../packages/kernel/src/measure/mutation.ts) `readEquivalents` ([:73](../../packages/kernel/src/measure/mutation.ts)) | must be `1`, else `EQUIVALENT_INVALID` ("`format` must be 1") | — |
+| `mutants` | 68 entries (gate/run.ts 13, story/review.ts 12, story/reach.ts 8, spec/project.ts 5, story/sandbox.ts 5, …) | [measure/mutation.ts:88](../../packages/kernel/src/measure/mutation.ts); consumed by [scripts/mutation.ts:71-72](../../scripts/mutation.ts) (`pnpm mutation`; scoring [measure/mutation.ts:129](../../packages/kernel/src/measure/mutation.ts) `scoreMutants`) | must be a list, else `EQUIVALENT_INVALID` ("`mutants` must be a list") | — |
+| `mutants[].file`, `.text`, `.mutator`, `.replacement`, `.reason` | e.g. `packages/kernel/src/gate/run.ts`, `const anchors: string[] = [];`, `ArrayDeclaration`, `["Stryker was here"]`, a reason; `text` is the line where the mutant starts, without the spaces around it | [measure/mutation.ts:55-65](../../packages/kernel/src/measure/mutation.ts) `isComplete` + [:95-102](../../packages/kernel/src/measure/mutation.ts) | strings, `text` not empty, else `EQUIVALENT_INVALID` ("an entry needs file, text, mutator, replacement and reason", [:96](../../packages/kernel/src/measure/mutation.ts)); `reason` shorter than 10 characters (`MIN_REASON`, [:7](../../packages/kernel/src/measure/mutation.ts)) gives `EQUIVALENT_NO_REASON` ([:102](../../packages/kernel/src/measure/mutation.ts)) | an invalid entry is left out of the scoring |
+| `mutants[].rank`, `.twins` | 4 entries, e.g. `3` and `3` for `} catch {` in story/config.ts | [measure/mutation.ts:67-70](../../packages/kernel/src/measure/mutation.ts) `twinsAreValid`; matched at [:156-174](../../packages/kernel/src/measure/mutation.ts) | both or neither: `twins` an integer from 2, `rank` an integer from 1 to `twins`, else `EQUIVALENT_INVALID` ([:100](../../packages/kernel/src/measure/mutation.ts)) | the text must be on one line of the file only |
+| `mutants[].line` | none | [measure/mutation.ts:97-98](../../packages/kernel/src/measure/mutation.ts) | refused: `EQUIVALENT_INVALID`, and the message says what to write instead | — |
+
+An entry exempts one mutant, and it holds no line number, so code that moves breaks no entry. When several lines of the file have the same `text` (twins), `rank` is the place of the mutant's line among them, counted from 1 from the top of the file, and `twins` is their number.
+
+`pnpm mutation` compares the entries with its report. It prints one line per entry that exempts nothing, and its exit code stays 0:
+
+- `warning: <file>:1 EQUIVALENT_AMBIGUOUS "<text>" appears <n> times in <file>: add ...`: the text has twins and the entry has no `rank` and `twins`.
+- `warning: <file>:1 EQUIVALENT_STALE "<text>" appears <n> times in <file>, not <twins>: find the mutant's line again, ...`: a twin was added or removed. The mutant counts against the score until someone reads the entry again. When one line is left, the message says to remove `rank` and `twins` if that line is the mutant's.
+- `warning: <file>:1 EQUIVALENT_STALE no surviving mutant matches <mutator> on "<text>"`: the line changed, so that no line of the file has the text, or a test now kills the mutant.
+
+Limits:
+
+- The unit suite checks that each `text` is a line of its file that holds the mutated expression. It does not check `rank` and `twins`: a wrong number is seen only at the next mutation run.
+- One twin removed and another added, or two twins that change places, leave the number as it was. The entry then exempts a mutant of another line with the same text, mutator and replacement, and nothing reports it.
 
 ## Keys present in a file but read by no code
 

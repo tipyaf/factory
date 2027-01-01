@@ -9,7 +9,7 @@ import type { Problem } from "../spec/read.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { stateCommitFiles } from "../story/land.ts";
-import { stateCommitPlan, stateOnlyCommit, type FileChange, type StateFileTexts } from "../story/state-commit.ts";
+import { commitKind, stateCommitPlan, type FileChange, type StateFileTexts } from "../story/state-commit.ts";
 
 export type StateCommitOutcome =
   | { readonly state: "committed"; readonly commit: string }
@@ -77,7 +77,8 @@ async function stateFiles(root: string, request: string): Promise<string[]> {
 
 type Attempt = { readonly state: "committed"; readonly commit: string } | { readonly state: "unchanged" } | { readonly state: "moved" } | { readonly problems: readonly Problem[] };
 
-async function attempt(root: string, ref: string, tip: string, paths: readonly string[], subject: string, rules: SecretRules): Promise<Attempt> {
+/** The files a state commit on `tip` would write, or why it cannot be made: records that diverged, or a secret. */
+async function plannedWrites(root: string, tip: string, paths: readonly string[], rules: SecretRules): Promise<{ readonly written: readonly (readonly [string, string])[] } | { readonly problems: readonly Problem[] }> {
   const files: Record<string, StateFileTexts> = {};
   for (const path of paths) {
     const shown = await git(["show", `${tip}:${path}`], root);
@@ -86,9 +87,15 @@ async function attempt(root: string, ref: string, tip: string, paths: readonly s
   const plan = stateCommitPlan(files);
   if (plan.problems.length > 0) return { problems: plan.problems };
   const written = Object.entries(plan.writes);
-  if (written.length === 0) return { state: "unchanged" };
   const secrets = written.flatMap(([path]) => secretProblems(findSecrets(newLineInputs(path, files[path]?.work ?? "", files[path]?.tip), rules)));
-  if (secrets.length > 0) return { problems: secrets };
+  return secrets.length > 0 ? { problems: secrets } : { written };
+}
+
+async function attempt(root: string, ref: string, tip: string, paths: readonly string[], subject: string, rules: SecretRules): Promise<Attempt> {
+  const planned = await plannedWrites(root, tip, paths, rules);
+  if ("problems" in planned) return planned;
+  const { written } = planned;
+  if (written.length === 0) return { state: "unchanged" };
   const scratch = await mkdtemp(join(tmpdir(), "fx-index-"));
   try {
     const env = { GIT_INDEX_FILE: join(scratch, "index") };
@@ -106,31 +113,38 @@ async function attempt(root: string, ref: string, tip: string, paths: readonly s
   }
 }
 
-export async function changesOf(root: string, commit: string): Promise<FileChange[]> {
-  const raw = await git(["diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", commit], root);
+export async function changesOf(root: string, commit: string, env: Readonly<Record<string, string>> = {}): Promise<FileChange[] | undefined> {
+  const raw = await git(["diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", commit], root, env);
+  if (raw.code !== 0) return undefined;
   const fields = raw.stdout.split("\0");
   const changes: FileChange[] = [];
   for (let at = 0; at + 1 < fields.length; at += 2) {
     const [, , mode = "", , , status = ""] = /^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) (\w)/.exec(fields[at] ?? "") ?? [];
     const path = fields[at + 1] ?? "";
-    const before = status === "A" ? undefined : await git(["show", `${commit}~1:${path}`], root);
-    const after = status === "D" ? undefined : await git(["show", `${commit}:${path}`], root);
-    changes.push({ path, status, mode, before: before?.stdout, after: after?.stdout });
+    const before = status === "A" ? undefined : await git(["show", `${commit}~1:${path}`], root, env);
+    const after = status === "D" ? undefined : await git(["show", `${commit}:${path}`], root, env);
+    changes.push({ path, status, mode, before: before?.code === 0 ? before.stdout : undefined, after: after?.code === 0 ? after.stdout : undefined });
   }
   return changes;
 }
 
-/** The commits whose content is the tested one: the tip, each state-only commit below it and the first commit that is not. */
-export async function sameHeads(root: string, head: string): Promise<Set<string>> {
+/** The commits whose content is the tested one: the tip, each state-only commit below it and the first commit that is not; `unread` when git could not tell what that one is. */
+export async function walkSameHeads(root: string, head: string, env: Readonly<Record<string, string>> = {}): Promise<{ readonly heads: Set<string>; readonly unread: boolean }> {
   const heads = new Set([head]);
   let commit = head;
   for (;;) {
-    const parents = (await git(["rev-list", "--parents", "-n", "1", commit], root)).stdout.trim().split(" ").slice(1);
+    const parents = (await git(["rev-list", "--parents", "-n", "1", commit], root, env)).stdout.trim().split(" ").slice(1);
     const [parent] = parents;
-    if (parents.length !== 1 || parent === undefined || !stateOnlyCommit(await changesOf(root, commit))) return heads;
+    if (parents.length !== 1 || parent === undefined) return { heads, unread: false };
+    const kind = commitKind(await changesOf(root, commit, env));
+    if (kind !== "state") return { heads, unread: kind === "unread" };
     heads.add(parent);
     commit = parent;
   }
+}
+
+export async function sameHeads(root: string, head: string): Promise<Set<string>> {
+  return (await walkSameHeads(root, head)).heads;
 }
 
 /** Commits the main checkout's new state records on `fx/<request>/integration` through a temporary index, leaving its `HEAD`, index and files alone (REQ-034/S-1). */
@@ -149,7 +163,10 @@ export async function commitStateRecords(root: string, request: string, subject:
   }
   const where = await checkedOutAt(root, ref);
   if (where !== undefined) {
-    return { problems: [problem("STATE_COMMIT_CHECKED_OUT", `fx/${request}/integration is checked out in ${where}; commit the records there`, 1)] };
+    // The person commits the records there: what would refuse this commit is said too.
+    const planned = await plannedWrites(root, exists.stdout.trim(), paths, loaded.rules);
+    const found = "problems" in planned ? planned.problems : [];
+    return { problems: [...found, problem("STATE_COMMIT_CHECKED_OUT", `fx/${request}/integration is checked out in ${where}; commit the records there`, 1)] };
   }
   let result = await attempt(root, ref, exists.stdout.trim(), paths, subject, loaded.rules);
   if ("state" in result && result.state === "moved") {

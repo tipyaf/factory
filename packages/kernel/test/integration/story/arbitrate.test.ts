@@ -122,6 +122,8 @@ describe("REQ-009/S-5 fx story arbitrate", () => {
       expect(result.prompts).toHaveLength(2);
       expect(result.prompts[0]).not.toContain("RULING_TOUCHED_TESTS");
       expect(result.prompts[1]).toContain("RULING_TOUCHED_TESTS");
+      const [kept = ""] = (await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1-step/"], repo.root)).split("\n");
+      expect(await git(["show", `${kept}:${RED_TEST_FILE}`], repo.root)).toBe(EDITED_TEST.trim());
       expect(ofStep(result.steps, "ruling")).toEqual([]);
       expect(result.steps.at(-1)).toMatchObject({ step: "defect", kind: "ruling_failed", target: TARGET });
       expect(await git(["rev-parse", STORY_BRANCH], repo.root)).toBe(result.before);

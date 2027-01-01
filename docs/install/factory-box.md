@@ -41,11 +41,11 @@ Commands once installed:
 
 ## Before you start (Mac)
 
-- A Mac with Apple silicon, macOS 13 or later, [Homebrew](https://brew.sh), about 6 CPU, 8 GB RAM and 30 GB disk free for the box.
+- A Mac with Apple silicon, macOS 13 or later, [Homebrew](https://brew.sh), about 6 CPU, 10 GB RAM and 30 GB disk free for the box.
 - Two downloads, which you approve before they happen:
   - **Lima** (open-source VM manager, `brew install lima`, version 2.3.1 when tested, a few tens of MB).
   - **Ubuntu 24.04 cloud image** (arm64, about 577 MB, from `cloud-images.ubuntu.com`). Lima checks its SHA-256 against the value pinned in `box/lima/factory.yaml`, taken from Ubuntu's official `SHA256SUMS`.
-- Inside the box the recipe downloads the toolchain with pinned versions and SHA-256 checks: Node, pnpm, gitleaks, Claude Code (about 290 MB), plus Ubuntu packages (git, gh, podman, bubblewrap, socat, nftables, ...).
+- Inside the box the recipe downloads the toolchain with pinned versions and SHA-256 checks: Node, pnpm, gitleaks, Claude Code (about 350 MB), plus Ubuntu packages (git, gh, podman, bubblewrap, socat, nftables, ...).
 
 The box never needs a password of yours. You sign in to Claude yourself inside the box.
 
@@ -61,7 +61,7 @@ brew install lima
 box/host/box-up.sh
 ```
 
-It creates the VM `factory` (6 CPU, 8 GB, 30 GB, no folder of your Mac mounted), runs the recipe `box/install.sh` as root inside it, and starts it. First run: about a minute after the image is downloaded. Run it again at any time: it replaces the recipe stored in the VM, restarts the VM, and the recipe repairs or updates everything (about 10 seconds when nothing changed).
+It creates the VM `factory` (6 CPU, 10 GB, 30 GB, no folder of your Mac mounted), runs the recipe `box/install.sh` as root inside it, and starts it. First run: about a minute after the image is downloaded. Run it again at any time: it replaces the recipe stored in the VM, restarts the VM, and the recipe repairs or updates everything (about 10 seconds when nothing changed).
 
 Check the box:
 
@@ -69,7 +69,7 @@ Check the box:
 box/host/box-status.sh
 ```
 
-Expected: recipe version, `firewall: active`, Node, Claude Code, `bwrap`, `userns (bwrap): ok`, `sudo for dev: no`.
+Expected: recipe version and recipe started, both at the `RECIPE_VERSION` of `box/versions.env`, `firewall: active`, Node, Claude Code, `bwrap`, `userns (bwrap): ok`, `sudo for dev: no`.
 
 Check the firewall (canary):
 
@@ -225,6 +225,7 @@ limactl shell factory bash /home/dev/runner-check.sh
 | Update the recipe or versions | edit `box/versions.env` or `box/install.sh` (bump `RECIPE_VERSION`), then `box/host/box-up.sh` |
 | Open a shell as `dev` | `limactl shell factory` |
 | Stop / start | `limactl stop factory`, `limactl start factory` |
+| Give 10 GB of memory to a box made before recipe 8 (an update of the recipe does not change the memory; with 8 GB a container run is refused, `CONTAINER_MEMORY`) | `limactl stop factory`, `limactl edit --tty=false --memory 10 factory`, `limactl start factory` |
 | Remove the box and its disk (work not pushed is lost) | `limactl delete --force factory`, then [Uninstall](#uninstall) for what stays |
 
 ## Uninstall
@@ -260,7 +261,7 @@ These folders stay on your computer:
 
 Tried on Ubuntu 24.04 arm64. On x86_64, not tried, the QEMU packages have other names (`qemu-system-x86`, `ovmf`).
 
-The computer needs KVM (`ls /dev/kvm` prints the name), about 6 CPUs, 8 GB of RAM and 30 GB of disk free for the box. With less memory, see [A smaller box](#a-smaller-box) before step 4.
+The computer needs KVM (`ls /dev/kvm` prints the name), about 6 CPUs, 10 GB of RAM and 30 GB of disk free for the box. With less memory, see [A smaller box](#a-smaller-box) before step 4.
 
 1. QEMU, its firmware, and `jq`, which `box-up.sh` uses to update a box:
    ```bash
@@ -289,13 +290,13 @@ The rest of this page applies as it is: the firewall canary, the sign-in, the da
 
 Two things differ from a Mac, and `box-up.sh` sets both: the machine is QEMU instead of `vz`, and Lima's own name server is off. QEMU then answers the box's DNS at the same address, `192.168.5.3`, and asks the name server of your computer, so the firewall of the box has the same rules on both.
 
-If `box-up.sh` ends with `its recipe did not finish`, it prints the last lines of `~/.lima/factory/serial.log`, where the whole output of the recipe is.
+If `box-up.sh` ends with `its recipe did not finish`, `recipe started` of `box/host/box-status.sh` is the last version that started. While the box runs, `fx box up` and `fx box upgrade` refuse to put an older one on it (`BOX_AHEAD`): correct the cause, then run the same version or a newer one. Four ways past this refusal stay open: `fx box up` of an older checkout on a stopped box, which gives no status; the same command on a running box whose status is `BOX_STATUS_UNREADABLE`; a checkout at recipe 7 or older, which does not know `recipe started`; and `box/host/box-up.sh` run directly, which compares nothing. If the status says `BOX_STATUS_UNREADABLE` because the line `recipe started` holds no number, run `fx box up` from an up-to-date checkout, since nothing refuses an older one there: the recipe writes the record again. On Linux, `box-up.sh` prints the last lines of `~/.lima/factory/serial.log`, where the whole output of the recipe is.
 
 If it says that `limactl start` stopped waiting after 10 minutes, the computer or its connection is slow and the recipe may still be running: wait, then run `box/host/box-status.sh`. The box is ready when it shows the recipe version of `box/versions.env`.
 
 ### A smaller box
 
-With less free memory than the box asks for (8 GB), it does not start, and `~/.lima/factory/ha.stderr.log` says `cannot set up guest memory: Cannot allocate memory`. **Before the first** `box/host/box-up.sh`, put these two lines in `~/.lima/_config/override.yaml` (make the folder and the file if they are missing):
+With less free memory than the box asks for (10 GB), it does not start, and `~/.lima/factory/ha.stderr.log` says `cannot set up guest memory: Cannot allocate memory`. **Before the first** `box/host/box-up.sh`, put these two lines in `~/.lima/_config/override.yaml` (make the folder and the file if they are missing):
 
 ```yaml
 cpus: 2
@@ -330,7 +331,7 @@ On a KVM machine with Ubuntu 24.04. Tried on a blank virtual machine, not on a r
    ```bash
    cd box && set -a && . ./versions.env && set +a && bash ./install.sh
    ```
-   It ends with `recipe version 7 applied`. Without a usable key for `dev`, on a machine never set up, it stops before any change and says what is missing.
+   It ends with `recipe version <n> applied`, with the `RECIPE_VERSION` of `versions.env`. Without a usable key for `dev`, on a machine never set up, it stops before any change and says what is missing.
 4. From your computer, in a second terminal, check that you can come back:
    ```bash
    ssh dev@<address> id

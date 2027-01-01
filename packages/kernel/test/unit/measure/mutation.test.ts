@@ -33,7 +33,7 @@ const MIXED = report([
   mutant(41, "NoCoverage"),
 ]);
 
-const ENTRY = { file: FILE, line: 30, text: lineText(30), mutator: "ConditionalExpression", replacement: "true", reason: "Both branches return the same value." };
+const ENTRY = { file: FILE, text: lineText(30), mutator: "ConditionalExpression", replacement: "true", reason: "Both branches return the same value." };
 
 describe("REQ-008/S-8 equivalent mutants", () => {
   it("REQ-008/S-8/AC-1 leaves a matched survived mutant out of the score", () => {
@@ -56,13 +56,13 @@ describe("REQ-008/S-8 equivalent mutants", () => {
   });
 
   it("REQ-008/S-8/AC-2 reports an entry matching a killed mutant only as stale", () => {
-    const result = scoreMutants(MIXED, [{ ...ENTRY, line: 3, text: lineText(3) }]);
+    const result = scoreMutants(MIXED, [{ ...ENTRY, text: lineText(3) }]);
     expect(result.equivalents).toBe(0);
     expect(result.problems.map((p: { code: string }) => p.code)).toEqual(["EQUIVALENT_STALE"]);
   });
 
   it("REQ-008/S-8/AC-2 an entry matching a no coverage mutant is not stale", () => {
-    const result = scoreMutants(MIXED, [{ ...ENTRY, line: 40, text: lineText(40) }]);
+    const result = scoreMutants(MIXED, [{ ...ENTRY, text: lineText(40) }]);
     expect(result.equivalents).toBe(1);
     expect(result.problems).toEqual([]);
   });
@@ -72,12 +72,10 @@ describe("REQ-008/S-8 equivalent mutants", () => {
       "format: 1",
       "mutants:",
       `  - file: ${FILE}`,
-      "    line: 12",
       "    text: if (line12) return true;",
       "    replacement: \"true\"",
       "    reason: Both branches return the same value.",
       `  - file: ${FILE}`,
-      "    line: 14",
       "    text: if (line14) return true;",
       "    mutator: ConditionalExpression",
       "    replacement: \"true\"",
@@ -89,7 +87,7 @@ describe("REQ-008/S-8 equivalent mutants", () => {
     expect(found).toEqual(
       expect.arrayContaining([
         { code: "EQUIVALENT_INVALID", line: 3 },
-        { code: "EQUIVALENT_NO_REASON", line: 8 },
+        { code: "EQUIVALENT_NO_REASON", line: 7 },
       ]),
     );
     expect(found).toHaveLength(2);
@@ -100,7 +98,6 @@ describe("REQ-008/S-8 equivalent mutants", () => {
       "format: 1",
       "mutants:",
       `  - file: ${FILE}`,
-      "    line: 30",
       "    text: if (line30) return true;",
       "    mutator: ConditionalExpression",
       "    replacement: \"true\"",

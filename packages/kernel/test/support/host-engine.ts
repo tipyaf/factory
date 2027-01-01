@@ -1,16 +1,15 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import type { Invocation } from "../../src/engine/claude-code.ts";
-import { repoRoot, type RunResult } from "./temp-workspace.ts";
+import { PINNED_CLAUDE_VERSION } from "./claude-pin.ts";
+import type { RunResult } from "./temp-workspace.ts";
 
 /** The pinned Claude Code (`FX_CLAUDE_BIN`, else `claude` on the `PATH`); throws when its version is not the pin. */
 export function pinnedClaude(): string {
   const bin = process.env["FX_CLAUDE_BIN"] ?? "claude";
-  const manifest = JSON.parse(readFileSync(join(repoRoot, "packages", "kernel", "package.json"), "utf8")) as { fx: { claudeCodeVersion: string } };
-  const pin = manifest.fx.claudeCodeVersion;
   const version = execFileSync(bin, ["--version"], { encoding: "utf8" }).trim().split(" ")[0] ?? "";
-  if (version !== pin) throw new Error(`these tests need Claude Code ${pin} (fx.claudeCodeVersion), "${bin} --version" gives ${version}`);
+  if (version !== PINNED_CLAUDE_VERSION) throw new Error(`these tests need Claude Code ${PINNED_CLAUDE_VERSION} (fx.claudeCodeVersion), "${bin} --version" gives ${version}`);
   return bin;
 }
 

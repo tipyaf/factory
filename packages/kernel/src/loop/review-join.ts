@@ -18,7 +18,7 @@ import {
 import { sha256 } from "../check/review-journal.ts";
 import { hasCode } from "../check/review-round.ts";
 import type { Replay, ReviewRecord } from "../check/review-shape.ts";
-import { git, gitOk, type GitResult } from "../git/git.ts";
+import { git, gitFailure, gitOk, type GitResult } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { objects } from "./check-scope.ts";
@@ -39,7 +39,7 @@ const reason = (error: unknown): string => (error instanceof Error ? error.messa
 /** What `objects` prints; throws when git fails. */
 async function read(root: string, args: readonly string[]): Promise<string> {
   const result = await objects(args, root);
-  if (result.code !== 0) throw new Error(`git ${args[0] ?? ""} failed: ${result.stderr.trim()}`);
+  if (result.code !== 0) throw new Error(`git ${args[0] ?? ""} failed: ${gitFailure(result)}`);
   return result.stdout.trim();
 }
 

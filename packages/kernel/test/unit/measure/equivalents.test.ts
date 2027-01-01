@@ -10,10 +10,6 @@ function read(file: string): string {
   return readFileSync(join(ROOT, file), "utf8");
 }
 
-function indexOf(line: number | undefined): number {
-  return (line ?? 0) - 1;
-}
-
 const DISPUTE = "packages/kernel/src/story/dispute.ts";
 const RUN = "packages/kernel/src/gate/run.ts";
 const VERDICT = "packages/kernel/src/gate/verdict.ts";
@@ -35,103 +31,94 @@ const RUN_GUARD = "!read.ok || projectText === undefined || componentId === unde
 const REVIEW_GUARD = 'problems.length > 0 || !isText(raw["title"]) || severity === undefined || !isMap(proof)';
 const OBJECT_GUARD = 'typeof raw === "object" && raw !== null';
 
-/** file, line, mutator, replacement, expression the line holds; a twin survivor repeats its row (REQ-049/S-7) */
-type Expected = readonly [string, number, string, string, string];
+/** file, mutator, replacement, expression the line holds, in the order of the file; a twin survivor repeats its row (REQ-049/S-7) */
+type Expected = readonly [string, string, string, string];
 
 const EXPECTED: readonly Expected[] = [
-  [DISPUTE, 231, "StringLiteral", STRYKER_TEXT, 'input.sources[file] ?? ""'],
-  [RUN, 69, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
-  [RUN, 69, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
-  [RUN, 69, "ConditionalExpression", "false", RUN_GUARD],
-  [RUN, 69, "ConditionalExpression", "false", RUN_GUARD],
-  [RUN, 69, "ConditionalExpression", "false", RUN_GUARD],
-  [RUN, 77, "OptionalChaining", "summary.criteria", "summary?.criteria"],
-  [RUN, 77, "ArrayDeclaration", STRYKER_LIST, "?? []"],
-  [RUN, 112, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
-  [RUN, 121, "ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
-  [RUN, 146, "StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
-  [RUN, 147, "StringLiteral", "``", "fileName: `${story}.md`"],
-  [RUN, 153, "ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
-  [RUN, 154, "ArrayDeclaration", STRYKER_LIST, "summary?.rules.map((cited) => cited.id) ?? []"],
-  [VERDICT, 30, "BlockStatement", "{}", "} catch {"],
-  [VERDICT, 41, "ConditionalExpression", "true", OBJECT_GUARD],
-  [VERDICT, 57, "ConditionalExpression", "true", OBJECT_GUARD],
-  [VERDICT, 65, "StringLiteral", STRYKER_TEXT, 'const [request = "", story] = target.split("/")'],
-  [OVERRIDE, 21, "StringLiteral", STRYKER_TEXT, 'const [a, aValue = "", b, bValue = ""] = args'],
-  [OVERRIDE, 21, "StringLiteral", STRYKER_TEXT, 'const [a, aValue = "", b, bValue = ""] = args'],
-  [CONFIG, 58, "ArrayDeclaration", STRYKER_LIST, 'Array.isArray(project["repositories"])'],
-  [CONFIG, 100, "BlockStatement", "{}", "} catch {"],
-  [CONFIG, 124, "ConditionalExpression", "true", 'typeof value === "string" && (EFFORTS as readonly string[]).includes(value)'],
-  [CONFIG, 152, "ConditionalExpression", "true", 'typeof value === "number" && Number.isFinite(value)'],
-  [STORY_RUN, 9, "EqualityOperator", "green <= red", "green < red"],
-  [STORY_RUN, 20, "ArrayDeclaration", STRYKER_LIST, "(defect.problems ?? [])"],
-  [STORY_RUN, 28, "ArrayDeclaration", STRYKER_LIST, "answers: readonly AnswerRecord[] = []"],
-  [STORY_RUN, 34, "ConditionalExpression", "true", "id !== undefined"],
-  [REVIEW, 68, "ConditionalExpression", "false", REVIEW_GUARD],
-  [REVIEW, 68, "ConditionalExpression", "false", REVIEW_GUARD],
-  [REVIEW, 68, "ConditionalExpression", "false", REVIEW_GUARD],
-  [REVIEW, 68, "ConditionalExpression", "false", REVIEW_GUARD],
-  [REVIEW, 68, "LogicalOperator", '(problems.length > 0 || !isText(raw["title"])) && severity === undefined', REVIEW_GUARD],
+  [DISPUTE, "StringLiteral", STRYKER_TEXT, 'input.sources[file] ?? ""'],
+  [RUN, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
+  [RUN, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
+  [RUN, "ConditionalExpression", "false", RUN_GUARD],
+  [RUN, "ConditionalExpression", "false", RUN_GUARD],
+  [RUN, "ConditionalExpression", "false", RUN_GUARD],
+  [RUN, "OptionalChaining", "summary.criteria", "summary?.criteria"],
+  [RUN, "ArrayDeclaration", STRYKER_LIST, "?? []"],
+  [RUN, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
+  [RUN, "ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
+  [RUN, "StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
+  [RUN, "StringLiteral", "``", "fileName: `${story}.md`"],
+  [RUN, "ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
+  [RUN, "ArrayDeclaration", STRYKER_LIST, "summary?.rules.map((cited) => cited.id) ?? []"],
+  [VERDICT, "BlockStatement", "{}", "} catch {"],
+  [VERDICT, "ConditionalExpression", "true", OBJECT_GUARD],
+  [VERDICT, "ConditionalExpression", "true", OBJECT_GUARD],
+  [VERDICT, "StringLiteral", STRYKER_TEXT, 'const [request = "", story] = target.split("/")'],
+  [OVERRIDE, "StringLiteral", STRYKER_TEXT, 'const [a, aValue = "", b, bValue = ""] = args'],
+  [OVERRIDE, "StringLiteral", STRYKER_TEXT, 'const [a, aValue = "", b, bValue = ""] = args'],
+  [CONFIG, "ArrayDeclaration", STRYKER_LIST, 'Array.isArray(project["repositories"])'],
+  [CONFIG, "BlockStatement", "{}", "} catch {"],
+  [CONFIG, "ConditionalExpression", "true", 'typeof value === "string" && (EFFORTS as readonly string[]).includes(value)'],
+  [CONFIG, "ConditionalExpression", "true", 'typeof value === "number" && Number.isFinite(value)'],
+  [STORY_RUN, "EqualityOperator", "green <= red", "green < red"],
+  [STORY_RUN, "ArrayDeclaration", STRYKER_LIST, "(defect.problems ?? [])"],
+  [STORY_RUN, "ArrayDeclaration", STRYKER_LIST, "answers: readonly AnswerRecord[] = []"],
+  [STORY_RUN, "ConditionalExpression", "true", "id !== undefined"],
+  [REVIEW, "ConditionalExpression", "false", REVIEW_GUARD],
+  [REVIEW, "ConditionalExpression", "false", REVIEW_GUARD],
+  [REVIEW, "ConditionalExpression", "false", REVIEW_GUARD],
+  [REVIEW, "ConditionalExpression", "false", REVIEW_GUARD],
+  [REVIEW, "LogicalOperator", '(problems.length > 0 || !isText(raw["title"])) && severity === undefined', REVIEW_GUARD],
   [
     REVIEW,
-    68,
     "LogicalOperator",
     '(problems.length > 0 || !isText(raw["title"]) || severity === undefined) && !isMap(proof)',
     REVIEW_GUARD,
   ],
-  [REVIEW, 68, "LogicalOperator", 'problems.length > 0 && !isText(raw["title"])', REVIEW_GUARD],
-  [REVIEW, 86, "BlockStatement", "{}", "} catch {"],
-  [REVIEW, 104, "ArrayDeclaration", STRYKER_LIST, "const findings: Finding[] = []"],
-  [REVIEW, 108, "ConditionalExpression", "true", "checked.finding !== undefined"],
-  [REVIEW, 201, "ConditionalExpression", "true", "item.criterion !== undefined"],
-  [REVIEW, 226, "ArrayDeclaration", STRYKER_LIST, "(review.findings ?? [])"],
-  [SCOPE, 16, "ConditionalExpression", "false", "path === glob"],
-  [SCOPE, 22, "ConditionalExpression", "false", "if (path === glob)"],
-  [SCOPE, 24, "EqualityOperator", "index <= glob.length", "index < glob.length"],
-  [REACH, 25, "Regex", "/^(.+?)\\((\\d+),\\d+\\): error TS\\d/", "error TS\\d+/"],
-  [REACH, 96, "StringLiteral", STRYKER_TEXT, 'compiler[1] ?? ""'],
-  [REACH, 96, "StringLiteral", STRYKER_TEXT, 'compiler[1] ?? ""'],
-  [REACH, 101, "StringLiteral", STRYKER_TEXT, 'message[1] ?? ""'],
-  [REACH, 104, "StringLiteral", STRYKER_TEXT, 'lines[index + 1] ?? ""'],
-  [REACH, 105, "MethodExpression", "text", 'text.trim() !== ""'],
-  [REACH, 107, "StringLiteral", STRYKER_TEXT, 'fileLine[1] ?? ""'],
-  [REACH, 107, "StringLiteral", STRYKER_TEXT, 'fileLine[1] ?? ""'],
-  [COVERAGE, 27, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
-  [COVERAGE, 48, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
-  [COVERAGE, 194, "MethodExpression", "title", "title.slice(0, interpolation)"],
-  [PLAYBOOK, 32, "ConditionalExpression", "true", 'typeof value === "string" && values.includes(value)'],
-  [PROJECT, 15, "ObjectLiteral", "{}", "{ lineCounter }"],
-  [PROJECT, 19, "OptionalChaining", "error.linePos[0]", "error.linePos?.[0]"],
-  [PROJECT, 21, "BooleanLiteral", "false", 'get("components", true)'],
-  [PROJECT, 45, "ConditionalExpression", "true", 'typeof level === "string"'],
-  [PROJECT, 52, "BooleanLiteral", "false", 'get("components", true)'],
-  [SANDBOX, 125, "Regex", "/(.)\\/$/", "replace(/(.)\\/+$/"],
-  [SANDBOX, 128, "Regex", "/(.)\\/$/", "replace(/(.)\\/+$/"],
-  [SANDBOX, 138, "ConditionalExpression", "false", 'store === ""'],
-  [SANDBOX, 138, "StringLiteral", STRYKER_TEXT, 'store === ""'],
-  [SANDBOX, 294, "EqualityOperator", "index <= path.length", "index < path.length"],
-  [WORKTREE_GIT, 21, "ConditionalExpression", "false", "base === undefined || name === undefined"],
-  [WORKTREE_GIT, 21, "ConditionalExpression", "false", "base === undefined || name === undefined"],
-  [WORKTREE_GIT, 21, "LogicalOperator", "base === undefined && name === undefined", "base === undefined || name === undefined"],
+  [REVIEW, "LogicalOperator", 'problems.length > 0 && !isText(raw["title"])', REVIEW_GUARD],
+  [REVIEW, "BlockStatement", "{}", "} catch {"],
+  [REVIEW, "ArrayDeclaration", STRYKER_LIST, "const findings: Finding[] = []"],
+  [REVIEW, "ConditionalExpression", "true", "checked.finding !== undefined"],
+  [REVIEW, "ConditionalExpression", "true", "item.criterion !== undefined"],
+  [REVIEW, "ArrayDeclaration", STRYKER_LIST, "(review.findings ?? [])"],
+  [SCOPE, "ConditionalExpression", "false", "path === glob"],
+  [SCOPE, "ConditionalExpression", "false", "if (path === glob)"],
+  [SCOPE, "EqualityOperator", "index <= glob.length", "index < glob.length"],
+  [REACH, "Regex", "/^(.+?)\\((\\d+),\\d+\\): error TS\\d/", "error TS\\d+/"],
+  [REACH, "StringLiteral", STRYKER_TEXT, 'compiler[1] ?? ""'],
+  [REACH, "StringLiteral", STRYKER_TEXT, 'compiler[1] ?? ""'],
+  [REACH, "StringLiteral", STRYKER_TEXT, 'message[1] ?? ""'],
+  [REACH, "StringLiteral", STRYKER_TEXT, 'lines[index + 1] ?? ""'],
+  [REACH, "MethodExpression", "text", 'text.trim() !== ""'],
+  [REACH, "StringLiteral", STRYKER_TEXT, 'fileLine[1] ?? ""'],
+  [REACH, "StringLiteral", STRYKER_TEXT, 'fileLine[1] ?? ""'],
+  [COVERAGE, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
+  [COVERAGE, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
+  [COVERAGE, "MethodExpression", "title", "title.slice(0, interpolation)"],
+  [PLAYBOOK, "ConditionalExpression", "true", 'typeof value === "string" && values.includes(value)'],
+  [PROJECT, "ObjectLiteral", "{}", "{ lineCounter }"],
+  [PROJECT, "OptionalChaining", "error.linePos[0]", "error.linePos?.[0]"],
+  [PROJECT, "BooleanLiteral", "false", 'get("components", true)'],
+  [PROJECT, "ConditionalExpression", "true", 'typeof level === "string"'],
+  [PROJECT, "BooleanLiteral", "false", 'get("components", true)'],
+  [SANDBOX, "Regex", "/(.)\\/$/", "replace(/(.)\\/+$/"],
+  [SANDBOX, "Regex", "/(.)\\/$/", "replace(/(.)\\/+$/"],
+  [SANDBOX, "ConditionalExpression", "false", 'store === ""'],
+  [SANDBOX, "StringLiteral", STRYKER_TEXT, 'store === ""'],
+  [SANDBOX, "EqualityOperator", "index <= path.length", "index < path.length"],
+  [WORKTREE_GIT, "ConditionalExpression", "false", "base === undefined || name === undefined"],
+  [WORKTREE_GIT, "ConditionalExpression", "false", "base === undefined || name === undefined"],
+  [WORKTREE_GIT, "LogicalOperator", "base === undefined && name === undefined", "base === undefined || name === undefined"],
 ];
 
-function keyOf(file: string, line: number | undefined, mutator: string, replacement: string): string {
-  return `${file}:${String(line)}:${mutator}:${replacement}`;
-}
-
-function rowKey([file, line, mutator, replacement]: Expected): string {
-  return keyOf(file, line, mutator, replacement);
-}
-
-function expressionOf(file: string, line: number | undefined, mutator: string, replacement: string): string | undefined {
-  return EXPECTED.find((row) => rowKey(row) === keyOf(file, line, mutator, replacement))?.[4];
+function keyOf(file: string, mutator: string, replacement: string): string {
+  return `${file}:${mutator}:${replacement}`;
 }
 
 describe("recorded equivalent mutants", () => {
   it("REQ-017/S-4/AC-1 the file is valid and holds the dispute.ts entry", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    const entry = entries.find((item) => item.file === DISPUTE && item.line === 231);
+    const entry = entries.find((item) => item.file === DISPUTE && item.text.includes('input.sources[file] ?? ""'));
     expect(entry?.mutator).toBe("StringLiteral");
     expect(entry?.replacement).toBe('"Stryker was here!"');
     expect(entry?.reason.trim().length).toBeGreaterThanOrEqual(10);
@@ -140,42 +127,39 @@ describe("recorded equivalent mutants", () => {
   it("REQ-017/S-4/AC-2 each entry names a line holding its mutated expression", () => {
     const { entries } = readEquivalents(read(EQUIVALENT_FILE));
     expect(entries.length).toBeGreaterThan(0);
-    for (const entry of entries) {
-      const where = `${entry.file}:${String(entry.line)} ${entry.mutator} ${entry.replacement}`;
-      const expression = expressionOf(entry.file, entry.line, entry.mutator, entry.replacement);
-      expect(expression, where).toBeDefined();
-      expect(Number.isInteger(entry.line), where).toBe(true);
-      const line = read(entry.file).split("\n")[indexOf(entry.line)];
-      expect(line, where).toContain(expression);
-    }
+    entries.forEach((entry, index) => {
+      const where = `${keyOf(entry.file, entry.mutator, entry.replacement)} "${entry.text}"`;
+      const held = read(entry.file).split("\n").find((line) => line.trim() === entry.text);
+      expect(held, where).toBeDefined();
+      expect(held, where).toContain(EXPECTED[index]?.[3]);
+    });
   });
 
   it("REQ-019/S-6/AC-1 the file is valid and holds the 59 entries and the 9 copies of twin survivors", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
     expect(EXPECTED).toHaveLength(68);
-    const recorded = entries.map((entry) => keyOf(entry.file, entry.line, entry.mutator, entry.replacement));
-    const expected = EXPECTED.map((row) => rowKey(row));
-    expect([...recorded].sort()).toEqual([...expected].sort());
+    const recorded = entries.map((entry) => keyOf(entry.file, entry.mutator, entry.replacement));
+    expect(recorded).toEqual(EXPECTED.map(([file, mutator, replacement]) => keyOf(file, mutator, replacement)));
     for (const entry of entries) {
-      expect(entry.reason.trim().length, keyOf(entry.file, entry.line, entry.mutator, entry.replacement)).toBeGreaterThanOrEqual(10);
+      expect(entry.reason.trim().length, keyOf(entry.file, entry.mutator, entry.replacement)).toBeGreaterThanOrEqual(10);
     }
   });
 
   it("REQ-019/S-6/AC-2 each listed entry names the line of its expression", () => {
-    for (const [file, line, mutator, replacement, expression] of EXPECTED) {
-      const text = read(file).split("\n")[line - 1];
-      expect(text, keyOf(file, line, mutator, replacement)).toContain(expression);
-    }
+    const { entries } = readEquivalents(read(EQUIVALENT_FILE));
+    EXPECTED.forEach(([file, mutator, replacement, expression], index) => {
+      expect(entries[index]?.text, keyOf(file, mutator, replacement)).toContain(expression);
+    });
   });
 
-  it("REQ-024/S-3/AC-1 the file holds the 68 entries, and none for gate/run.ts line 102", () => {
+  it("REQ-024/S-3/AC-1 the file holds the 68 entries, and none for the items of a checklist in gate/run.ts", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
     expect(entries).toHaveLength(68);
-    const stale = entries.filter((entry) => entry.file === RUN && entry.line === 102 && entry.mutator === "ArrayDeclaration");
-    expect(stale).toEqual([]);
-    expect(entries.some((entry) => entry.file === RUN && entry.line === 121 && entry.mutator === "ArrayDeclaration")).toBe(true);
-    expect(entries.some((entry) => entry.file === DISPUTE && entry.line === 231 && entry.mutator === "StringLiteral")).toBe(true);
+    const arrays = entries.filter((entry) => entry.file === RUN && entry.mutator === "ArrayDeclaration").map((entry) => entry.text);
+    expect(arrays.filter((text) => text.includes("checklist?.items"))).toEqual([]);
+    expect(arrays.some((text) => text.includes("const anchors: string[] = []"))).toBe(true);
+    expect(entries.some((entry) => entry.file === DISPUTE && entry.mutator === "StringLiteral")).toBe(true);
   });
 });

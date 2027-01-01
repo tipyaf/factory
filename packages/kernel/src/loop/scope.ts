@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { git, gitOk } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
 import { outOfScope } from "../story/scope.ts";
+import { inTheWayOf } from "../story/steps.ts";
+import { addShownFiles, asBytes, copyWorktree, dropOldCopies, printKept, setAside, withCopy, withUncommitted, type Copy } from "./discard.ts";
 import { entriesInside, entryInside, removeInside, restoreInside, type Entry } from "./inside.ts";
-import type { Clock } from "./start.ts";
+import { excludeDependencyFolders, type Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { changedFiles } from "./worktree.ts";
 
@@ -34,6 +36,12 @@ async function readFiles(worktree: string): Promise<Map<string, Entry>> {
 export async function readExclude(cwd: string): Promise<ExcludeFile> {
   const gitFolder = await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
   return { gitFolder, entry: await entryInside(gitFolder, EXCLUDE) };
+}
+
+/** `readExclude` once the file holds the kernel's lines, so that putting it back never takes them from another run. */
+export async function readKeptExclude(root: string): Promise<ExcludeFile> {
+  await excludeDependencyFolders(root);
+  return readExclude(root);
 }
 
 /** Puts the exclude file back as it stood, when it changed. */
@@ -80,24 +88,44 @@ function leftOver(before: Readonly<Record<string, string>>, after: Readonly<Reco
 
 /**
  * Takes back every change of the run outside `writable` and records a `discard`; returns the paths (REQ-015/S-4). It works
- * inside the worktree alone, whatever links the run left, and throws `WORKTREE_PATH_UNSAFE` when a change stays.
+ * inside the worktree alone, whatever links the run left, and throws `WORKTREE_PATH_UNSAFE` when a change stays. Such a
+ * change may be a person's, made meanwhile: a copy of the worktree is on a local ref first, which the record names.
  */
 export async function restoreOutOfScope(context: StoryContext, clock: Clock, before: Snapshot, writable: readonly string[], agent: string): Promise<string[]> {
   const worktree = context.names.worktree;
   const beforePrints = fingerprints(before.files);
   const scope = async (): Promise<string[]> => outOfScope({ before: beforePrints, after: fingerprints(await readFiles(worktree)), writable });
+  let kept: Copy | undefined;
+  const look = async (): Promise<string[]> => {
+    const found = await scope();
+    if (found.length > 0) kept = await copyWorktree(context, clock(), "step", found);
+    return found;
+  };
   // A commit of the run is undone first, so that its changes show in the status.
-  if ((await gitOk(["rev-parse", "HEAD"], worktree)) !== before.head) await gitOk(["reset", "--soft", before.head], worktree);
-  // Ignore rules changed by the run must not hide its files: take them back before the final listing.
-  const restored = new Set((await scope()).filter(isIgnoreFile));
-  for (const path of restored) await restore(worktree, path, before.files.get(path));
-  await restoreExclude(before.exclude);
-  const rest = await scope();
-  for (const path of rest) await restore(worktree, path, before.files.get(path));
-  const paths = [...new Set([...restored, ...rest])].sort();
-  if (paths.length === 0) return paths;
-  const left = leftOver(beforePrints, fingerprints(await readFiles(worktree)), writable);
-  if (left.length > 0) throw new Error(`WORKTREE_PATH_UNSAFE: changes of the run outside its writable paths could not be taken back in ${worktree}: ${left.join(", ")}`);
-  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, agent, reason: REASON });
+  const seen = (await gitOk(["rev-parse", "HEAD"], worktree)) === before.head ? await look() : await withUncommitted(worktree, before.head, look);
+  // A file git cannot copy is moved away only from a path that is put back: the others are the work of the agent, and stay.
+  const makeWay = async (copy: Copy | undefined, back: readonly string[]): Promise<void> => {
+    if (copy !== undefined) await setAside(context, copy, inTheWayOf(back.map(asBytes)));
+  };
+  const paths = await withCopy(() => kept?.ref, async () => {
+    // Ignore rules changed by the run must not hide its files: take them back before the final listing.
+    const restored = seen.filter(isIgnoreFile);
+    await makeWay(kept, restored);
+    for (const path of restored) await restore(worktree, path, before.files.get(path));
+    await restoreExclude(before.exclude);
+    const rest = await scope();
+    if (kept === undefined && rest.length > 0) kept = await copyWorktree(context, clock(), "step", rest);
+    else if (kept !== undefined && rest.length > 0) kept = { ref: kept.ref, untaken: [...kept.untaken, ...(await addShownFiles(context, kept, rest)).untaken] };
+    await makeWay(kept, rest);
+    for (const path of rest) await restore(worktree, path, before.files.get(path));
+    const left = leftOver(beforePrints, fingerprints(await readFiles(worktree)), writable);
+    if (left.length > 0) throw new Error(`WORKTREE_PATH_UNSAFE: changes of the run outside its writable paths could not be taken back in ${worktree}: ${left.join(", ")}`);
+    return [...new Set([...restored, ...rest])].sort();
+  });
+  if (kept === undefined || paths.length === 0) return paths;
+  const { ref } = kept;
+  printKept(context, { paths, kept: ref });
+  await dropOldCopies(context, ref, "step");
+  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, kept: ref, agent, reason: REASON });
   return paths;
 }

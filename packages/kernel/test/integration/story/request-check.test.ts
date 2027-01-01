@@ -1,11 +1,11 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { checkRequest } from "../../../src/loop/request-check.ts";
 import { exists } from "../../../src/loop/util.ts";
 import { readProfileChecks } from "../../../src/story/green.ts";
-import { databaseUrl } from "../../support/fake-secrets.ts";
+import { databaseUrl, GITHUB_SECRET } from "../../support/fake-secrets.ts";
 import { changedPaths, commitOnto, setBranch, tipOf } from "../../support/state-branch.ts";
 import { appendLine, fx, git, jsonLines, LOCK_RUNNER_FOLDER, MATH_FILE, MATH_GOOD, RED_TEST, RED_TEST_FILE, STEPS, unlockRunnerFolder, withoutTestChecks, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, run } from "../../support/temp-workspace.ts";
@@ -401,6 +401,29 @@ describe("REQ-034/S-1 fx request check commits its record on the integration bra
       const last = JSON.parse((await committedSteps(repo.root, tip)).at(-1) ?? "{}") as Record<string, unknown>;
       expect(last).toMatchObject({ step: "request_checked", target: "REQ-010", head: t, result: "pass" });
       expect(lines(result.stdout)).toContain(`state committed: ${tip.slice(0, 7)}`);
+
+      // The branch is checked out: the records are not committed, and the check keeps its own result.
+      const second = join(repo.root, "..", "second");
+      await git(["worktree", "add", "-q", second, INTEGRATION], repo.root);
+      const refused = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(refused.stdout).toMatch(/^STATE_COMMIT_CHECKED_OUT .*\/second; commit the records there$/m);
+      expect(refused.code, refused.stdout + refused.stderr).toBe(0);
+      expect((await tipOf(repo.root, INTEGRATION)).tip).toBe(tip);
+
+      // Records that could not be committed there either are still a refusal: a secret, then records that diverged.
+      await appendFile(join(repo.root, STEPS), `${JSON.stringify({ note: GITHUB_SECRET })}\n`);
+      const leaking = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(leaking.stdout).toContain("SECRET_FOUND");
+      expect(leaking.stdout).toContain("STATE_COMMIT_CHECKED_OUT");
+      expect(leaking.stdout + leaking.stderr).not.toContain(GITHUB_SECRET);
+      expect(leaking.code).toBe(1);
+
+      await appendFile(join(second, STEPS), "{bad\n");
+      await git(["commit", "-q", "-a", "-m", "hand edit"], second);
+      const broken = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(broken.stdout).toContain("STATE_COMMIT_DIVERGED");
+      expect(broken.stdout).toContain("STATE_COMMIT_CHECKED_OUT");
+      expect(broken.code).toBe(1);
     }, files);
   });
 

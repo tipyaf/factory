@@ -80,8 +80,8 @@ usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box up
 | Subcommand or option | Effect |
 |---|---|
 | `status` | The repository's recipe version, the box's, and the problems between them. |
-| `up` | Runs `box-up.sh`, then fails on any problem of the box status. |
-| `upgrade` | Brings the box to the repository's recipe; refused when the box is ahead (`BOX_AHEAD`). |
+| `up` | Runs `box-up.sh`, then fails on any problem of the box status. Refused when the box is ahead, or when a newer recipe started in it (`BOX_AHEAD`), but only when its status can be read. |
+| `upgrade` | Brings the box to the repository's recipe; refused when the box is ahead, or when a newer recipe started in it (`BOX_AHEAD`), and when its status cannot be read. |
 | `shell` | Opens a shell in the box. |
 | `reach list|add|remove` | Edits the host's reach list; the box is not touched. |
 | `accept-risk` | A person in a terminal accepts, once, that project code runs on this computer outside the box. |
@@ -112,7 +112,7 @@ Three more subcommands come from REQ-057 (added 2026-12-23):
 | `supply-chain` | Refuses a version range (`SUPPLY_VERSION_RANGE`), a `uses:` not pinned by commit with its version in a comment (`SUPPLY_USES_UNPINNED`), a weakened install setting, a key of `pnpm-workspace.yaml` or of `pnpm` in the root `package.json` that is not on the short list of accepted ones, a tracked `.npmrc`, and any pnpm hook file or folder but the root `.pnpmfile.cjs` with its known content (`SUPPLY_SETTING`), and a file it cannot read, `package.yaml` and `package.json5` included (`SUPPLY_FILE_INVALID`). `minimumReleaseAgeExclude` may only list plain package names, each with one exact version at most. No network. | 0; 1 on a problem; 2 on wrong usage or a git failure |
 | `audit` | Runs `pnpm audit` and refuses a high or critical advisory (`AUDIT_ADVISORY`), a report it cannot read (`AUDIT_UNREADABLE`) and a bad exception (`AUDIT_ALLOW_INVALID`). It needs the network. | 0; 1 on a problem; 2 on wrong usage |
 
-An exception to the audit is an entry of `.factory/security/audit-allow.yaml`: `format: 1` and `allow`, a list of `{ advisory: "GHSA-...", reason, expires }`, at most 30 days ahead.
+An exception to the audit is an entry of `.factory/security/audit-allow.yaml`: `format: 1` and `allow`, a list of `{ advisory: "GHSA-...", reason, expires }`, at most 30 days ahead. It is only for an advisory that does not reach our code, and the reason says why ([ADR-0079](../decisions/ADR-0079-no-legacy.md)); the command does not check this.
 
 One more subcommand comes from REQ-062 (added 2026-12-23):
 
@@ -122,7 +122,7 @@ One more subcommand comes from REQ-062 (added 2026-12-23):
 
 What `check sast` needs: `opengrep` in `PATH`, of the version pinned in `packages/kernel/package.json`, with the SHA-256 written there for the platform. Pinned platforms: macOS arm64 and Linux arm64. The kernel never downloads it.
 
-It refuses rather than pass when the scan did not happen or was reported partial: no binary or another one (`SAST_BINARY_MISSING`, `SAST_BINARY_MISMATCH`), a platform with no measured run (`SAST_PLATFORM`), rules that do not load or whose canary is not reported (`SAST_RULES_INVALID`, `SAST_CANARY_MISSED`), a list or a file it cannot read (`SAST_LIST_FAILED`), a file not scanned (`SAST_SCAN_INCOMPLETE`), a run that fails, takes too long or writes a report it cannot read (`SAST_RUN_FAILED`, `SAST_TIMEOUT`, `SAST_REPORT_INVALID`).
+It refuses rather than pass when the scan did not happen or was reported partial: no binary or another one (`SAST_BINARY_MISSING`, `SAST_BINARY_MISMATCH`), a platform with no measured run (`SAST_PLATFORM`), rules that do not load or whose canary is not reported (`SAST_RULES_INVALID`, `SAST_CANARY_MISSED`), a list or a file it cannot read, or a file whose text the scanner would not read as it is stored, because it has the attribute `working-tree-encoding`, whatever its value, or because it holds a NUL byte, as UTF-16 text does (`SAST_LIST_FAILED`; where git cannot run, with `--tracked`, only the NUL byte is looked for), a file not scanned (`SAST_SCAN_INCOMPLETE`), a run that fails, takes too long or writes a report it cannot read (`SAST_RUN_FAILED`, `SAST_TIMEOUT`, `SAST_REPORT_INVALID`).
 
 Two analyses are partial and still pass. A chain of calls longer than 3 from a source to a sink is not followed: Opengrep says so per rule, the command prints the `note:` line, and the exit code does not change. A flow through a function with a very large number of branches is lost with no warning at all (seen at 1,000 and 1,200 branches, verification of PR #213).
 
@@ -154,7 +154,7 @@ Two more subcommands come from REQ-067 (added 2026-12-24; [code-quality.md](code
 | worktree under `<repo>.worktrees/` on such a branch | the branch goes. |
 | detached worktree there, in a folder `REQ-n` or `REQ-n-...` | holds its head, and the integration branch of the request goes. |
 
-A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays, as does one that a rebase or a bisect holds in any worktree. Each worktree is checked again just before its removal.
+A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays, as does one that a rebase or a bisect holds in any worktree. Each worktree is checked again once the lock of the list of worktrees is held, so no wait for that lock stands between the check and its removal.
 
 **Content, not stored state.** `fx clean` and `fx clean checkout` trust neither what git stored about a file nor what the repository tells git to overlook. Beside `git status`, which tells what the index changes against `HEAD`, the program lists the files on the disk itself and compares them with the entries of `git ls-files -s`: names and contents as bytes, the type (file or link) and the executable bit. No setting of the repository (`core.ignoreCase`, `core.symlinks`, `core.fileMode`, `core.autocrlf`, a stored date) hides a file or a change from this. A file that no entry names, and a tracked file that differs, keep the folder and are named. Nothing is written.
 
@@ -174,7 +174,7 @@ Each line says `remove` or `keep`, the kind, the name and the reason. The line o
 | `CLEAN_REMOTE_UNFETCHED` | The repository does not have that commit: run `git fetch`. |
 | `CLEAN_RUN_LIVE` | `--apply` while a run is alive or cannot be told. |
 | `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
-| `CLEAN_FAILED` | git refused a removal; the other items still go. |
+| `CLEAN_FAILED` | git refused a removal, or the lock of the list of worktrees stayed held for 60 seconds; the other items still go. |
 
 ## `fx clean checkout`
 
@@ -188,9 +188,9 @@ The checkout is kept, and each reason is printed, for:
 - an ignored file outside `node_modules`, `.vitest`, `.fx` and `.factory/state/raw/`;
 - a submodule, a `.git/modules` entry or a `.git` entry below the root;
 - a stash or a linked worktree;
-- a commit, of a ref, `HEAD`, a reflog or no ref at all, that the `origin` of the current checkout does not hold, or an annotated tag it does not have;
+- a commit, of a ref, `HEAD`, a reflog or no ref at all, that the `origin` of the current checkout does not hold, or an annotated tag it does not have (the commit of a [copy of discarded files](#the-copy-of-discarded-files) that no ref names any more does not count);
 - an `origin` or a current checkout that is, or borrows its objects from, the folder; an `origin` that does not answer;
-- a file under `.fx/torn/`, or `.fx/sync`;
+- a file under `.fx/torn/` or `.fx/discarded/`, or `.fx/sync`;
 - a run, a command or a scheduler lease that is alive or cannot be told;
 - anything but outputs of runs in the raw folder;
 - a raw output not older than 30 days, without `--raw-to`, or with other bytes at the destination;
@@ -386,7 +386,7 @@ usage: fx request run|check|fix|accept|sync|pr <REQ-nnn>
 | Subcommand or option | Effect |
 |---|---|
 | `run` | Runs the stories in dependency order. A story whose run was ended at a limit (`RUN_TIME_LIMIT`, `RUN_OUTPUT_LIMIT`, `RUN_WORKTREE_LIMIT`, `RUN_MEMORY_LIMIT`, `RUN_CONTAINER_KILLED`) is stopped, not failed: the stories that do not depend on it still run, the others are listed as not started, and the command exits 1; with `--json`, `stopped` and `skipped` hold them (REQ-061). |
-| `check` | The request-level checks on the integration branch. |
+| `check` | The request-level checks on the integration branch. Its exit code is the check's own result also when the branch is checked out somewhere: `STATE_COMMIT_CHECKED_OUT` is then printed and the records are to be committed there. Records that hold a secret or that diverged are refused in that case too, with exit code 1. |
 | `fix` | A fix round on the request-level findings. |
 | `accept` | The request-level acceptance. |
 | `sync` | Takes the local main branch into the integration branch. See [Taking main into the integration branch](#taking-main-into-the-integration-branch). |
@@ -461,7 +461,9 @@ The block names the record (`relies request-check REQ-nnn <sha>`). The reliance 
 
 `scripts/merge.ts` also refuses every pull request, documentation included, that has no review of the head it merges. It asks [`fx review gate`](#fx-review) of `main` in the read clone, with the folder that `FX_REVIEW_RECORDS` names: on `pass` the review of the kernel is enough, on `refused` or without a clear answer it refuses, and on `closed` only a report decides. The report is `verify-pr-<number>.md` in a folder of `FACTORY_PROOF_DIRS` (no other name is read, also for a second review), and its first line is exactly `VERDICT GO <full 40-character head sha>`. It refuses a missing or unreadable report, a NO-GO, another or a short sha, and a report with a second, different line that starts with `VERDICT`. When several folders hold the report, each one must pass. A new commit on the branch needs a new review, with one exception: when `main` was joined and nothing else changed, [`fx review keep`](#fx-review) keeps the GO of the kernel for the new head, and the gate answers `pass`. While the gate is `closed`, there is no exception: the report must name the new head.
 
-It also refuses its own code (the script, `check-records.sh` and what it imports) unless it is a commit of `main`, as the read clone knows `main`, with no uncommitted change, and `scripts/` and `packages/kernel/src` are the same as `main` has now: a pull request is never judged by its own version of the gate, nor by an old one. The kernel of the read clone, which judges, is held to the same rule; when the script answers `update that checkout`, pull `main` there. Run it as `node "$FACTORY_READ_CLONE/scripts/merge.ts"`, or from a clean checkout of `main`.
+For a code pull request `scripts/merge.ts` also runs `fx check sast` on the result of the merge, with the kernel, the rules and the pin of `main`, and refuses anything but 0 problems ([code-quality.md](code-quality.md)). The Opengrep that the pin names must be in `PATH` where the script runs. The scan is long, so the state of the pull request, its checks, its alerts and its distance to `main` are asked of GitHub once it has ended.
+
+It also refuses its own code (the script, `check-records.sh` and what it imports) unless it is a commit of `main`, as the read clone knows `main`, with no uncommitted change, and `scripts/`, `packages/kernel/src`, `packages/kernel/sast` and `packages/kernel/package.json` are the same as `main` has now: a pull request is never judged by its own version of the gate, nor by an old one. The kernel of the read clone, which judges, is held to the same rule; when the script answers `update that checkout`, pull `main` there. Run it as `node "$FACTORY_READ_CLONE/scripts/merge.ts"`, or from a clean checkout of `main`.
 
 Whether a pull request is code comes from `fx check scope`: the kernel of the read clone and the table `main` has now, on the result of the merge ([code-quality.md](code-quality.md#which-checks-a-change-needs)). Without a clear answer it is code.
 
@@ -583,6 +585,20 @@ usage: fx runs report [--target <REQ-nnn or REQ-nnn/S-n>] [--by agent|target|ste
 | `--by` | `agent` (default), `target`, `step` or `request` (`runs.ts:15`, `runs.ts:21`) | `runs.ts:7` |
 
 `--json`: global only for this command — `runs report` rejects any flag other than `--target`/`--by` in its own arguments (`runs.ts:17-22`) and reads JSON mode from `context.json` (`runs.ts:44`).
+
+### `fx runs times`
+
+Where the time of each story step goes (REQ-081/S-3). It only reads `times.jsonl` and `steps.jsonl`, and anyone may run it.
+
+```
+usage: fx runs times [--since <date>] [--target <REQ-nnn or REQ-nnn/S-n>]
+```
+
+It prints, in minutes, one line per story (total awake time, agents, checks, `other` for git, records and waits, and asleep), one line per step name, and the mean and median of the measured stories. A story is measured when it has a time record of `red` and one of `land` that ended well; a landed story without them is counted as `not measured`. With `--since`, the stories are split by the date of their landing into `before` and `since`, with the difference of the means: this is how a slowdown is seen. `--json` prints the same figures in milliseconds.
+
+**The file.** For each step that `fx story run` runs (`adopt` when it adopted a commit or ran checks, `red`, `green`, `review`, `fix`, `land`), ended well or not, the loop appends one line to `.factory/state/times.jsonl`, committed with the other state files. A skipped step and a landing finished after a cut write none. A step that runs again after an arbitration has one line. The line of `land` is written after the state commit of the landing, so the next state commit holds it. A line that cannot be written is a warning only. Commands run by hand (`fx story red`, `green`, ...) are not timed.
+
+**The sleep rule.** While a step is open, the kernel reads the wall clock every second. A gap of more than 60 seconds between two readings is sleep: the gap less one second counts as asleep, and not as agent or check time.
 
 ## `fx schedule`
 
@@ -707,7 +723,7 @@ usage: fx status [--wave W<n>] [--in-flight] [--clone <path>]... [--ci] [--json]
 ### `fx status check`
 
 - Usage: `fx status check [--clone <path>]... [--json]`.
-- Purpose: checks the plan, the records and the request folders of the main branch against each other (the invariants of `docs/bootstrap/03-waves.md`, "Exit-check invariants": 1, 2, 4, 5, 10 and the lot limits; 3 and 6 to 9 are S-6's). Read only; no record is written or repaired. `today` is the UTC date of the clock.
+- Purpose: checks the plan, the records and the request folders of the main branch against each other (the invariants of `docs/bootstrap/03-waves.md`, "Exit-check invariants": 1, 2, 4, 5, 10 and the lot limits; 3 and 6 to 9 are S-6's). The documents and the gate records that judge them (invariant 6) are those of the checked-out files. Invariant 6 (`EXIT_GATE_STALE`) reads the specs gate of each story of a `specified` or `building` request, and the architecture gate of each request that has an `architecture.md`, until all its stories have landed on main. Read only; no record is written or repaired. `today` is the UTC date of the clock.
 - Output: one line per problem, `<code> <file or target> <message>`, or `exit check: 0 problems`. `--json` prints one document `{ ok, problems }`, each problem `{ code, path, message, line? }`.
 - Codes: `EXIT_REQUEST_NOT_PLANNED` (a W0, W1 or W2 request folder in no lot), `EXIT_REQUEST_MISSING` (a lot names a request with no folder), `PLAN_TABLES_STALE` and the plan table problems (the generated tables differ from the file), `EXIT_PR_RECORD_MISSING` (`request_checked` with no `pr_opened` on main), `EXIT_PARTLY_LANDED_ON_MAIN` (some, not all, stories of a request `landed` on main), `EXIT_RECORD_SCHEMA` (a line of a `.factory/state/*.jsonl` file of main outside the schema, with its file and line), `EXIT_LEVEL_MISMATCH` (the latest record of `steps.jsonl`, `runs.jsonl` or `gates.jsonl` has a level other than `project.autonomy_level`), `LOT_OVER_LIMIT` (a lot not merged past its `limit.by` or above its `limit.build_usd`).
 - Exit codes: 0 no problem, 1 problems, 2 wrong usage.
@@ -740,23 +756,51 @@ usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-
 
 The checks of the green step (also run by the fix rounds and the `build` gate at landing) ask every story test to pass. In the check `impacted tests` (the other test files that import a changed file, REQ-015/S-3) a test may skip itself: each file still needs a passed test, and a test that failed or is `todo`, or a file that did not load or is reported as failed, fails the check. Each skipped test is named with its file and title in the output of the check. Every `green` and `review_fixed` record also names them (`skipped`), and so does the line the command prints: after a developer run, after a fix round that its tests close or that closes when it is resumed, and for an adopted `green`. An adoption from a `committing` record runs no check: it copies the `skipped` that the developer loop wrote there. The `build` gate at landing and the acceptance fix run the same checks and name no skipped test in their records (`landed`, `acceptance_fix`) or in the lines they print. No check runs when a cut landing is finished.
 
+Within one `fx story run`, what has just run on the same content does not run again. The `build` gate of the landing uses the results of the last checks when they all passed and changed nothing, and the developer step of the green step gets the output of the red run instead of running the story tests first. Any change of content, settings, environment or tools makes them run. Nothing is kept from one command to the next, so `fx story land` run by itself checks everything. The `build` record in `gates.jsonl` says which happened in its field `reuse`.
+
 ### Work that was committed and not recorded
 
 A kill between a commit of the story loop and its record does not make the next run pay the same agent again. `fx story run`, and so `fx request run`, first reads the commits of the story branch (REQ-074/S-1). No agent runs for this.
 
-- **A landing cut after its merge** is finished: the `landed` record, the state commit, the removal of the worktree.
-- **A missing `red`, `green`, `ruling` or `review_red` record** is written from the commit that the kernel made (see below for the proof). The output line is `adopted <step> from <commit>`; with `--json`, `{ step: "adopted", target, record, commit }`. A `review_red` commit is adopted only if its proofs and checks still pass.
+- **A landing cut after its merge** is finished: the `landed` record, the state commit, the removal of the worktree. A file that you changed or added in that worktree is kept: see [the copy of discarded files](#the-copy-of-discarded-files).
+- **A missing `red`, `green`, `ruling` or `review_red` record** is written from the commit that the kernel made (see below for the proof). The output line is `adopted <step> from <commit>`, followed by `; ` and each test that the record of an adopted `green` names as skipped; with `--json`, `fx story run` prints `{ step: "adopted", target, record, commit }` and `fx request run` puts `{ name: "adopted", record, commit }` in `stories[].entries`, each with `skipped`, the list of these tests, when there is one. A `review_red` commit is adopted only if its proofs and checks still pass.
 - **What proves a commit of the kernel** (REQ-078/S-4): before each `test(<T>): red`, `feat(<T>): green`, `test(<T>): review` and `test(<T>): dispute n` commit, the kernel appends a `committing` step to `.factory/state/steps.jsonl`, which a sandboxed agent cannot write. It holds the step the commit will prove, the parent and the tree of the commit, and the facts of the record (`story`, `n`, `changedTests`, `supportChanged`; `skipped` for a green commit). A commit is the kernel's only when such a record matches it, and the facts come from that record. The `Fx-Record` line of the message is still written and read, but proves nothing.
 - **A red or a ruling with no `committing` record** is not adopted: `STORY_BRANCH_MOVED` and a `branch_moved` defect. So is any `test(<T>): red` commit with no `red` record and no `Fx-Record` line. Take the commit off the story branch, then run `fx story retry`, or restart the story.
 - **A review round with no `committing` record** is not adopted: the fix step takes the commit back and the test author runs again.
-- **A green commit with no `committing` record** is adopted only if the checks of the green step pass on it. Else it is taken back, with a `discard` record: `a green commit that fails the checks of the green step taken back`.
+- **A green commit with no `committing` record** is adopted only if the checks of the green step pass on it. Else it is taken back, with a `discard` record: `a green commit that fails the checks of the green step taken back`. Under another commit its checks cannot be run: `STORY_BRANCH_MOVED` and a `branch_moved` defect name it; take the commits on top of it off the story branch, then run `fx story retry`.
 - **A change outside the writable paths** of the step's agent, in any commit since the last one that a record proves, refuses the adoption before any check, also when the kernel's record matches.
   - Only the commit to adopt makes the change: it is taken back, with a `discard` record: `a commit with changes outside the writable paths taken back: <paths>`.
   - Another commit makes it: it may be yours, so the branch stays as it is and a `branch_moved` defect names the commit and its paths (`STORY_BRANCH_MOVED`). To keep it before a green, name the paths in `predicted_files`, run `fx spec amend`, then `fx story retry`; a path under `test/` cannot be kept this way. To drop it, take it off the story branch, then `fx story retry`. A retry alone gives the same defect again.
   - For a green, the paths are those of "any other" subject in [the paths of the commits](#the-paths-of-the-commits). For a red, a ruling and a review round they are the test folder (and, for the red of a test-only story, its predicted files outside `src/`).
 - **`GREEN_MISSING`**: `fx story land` refuses a story with no `green` record (a test-only story has none). Run `fx story run`.
 
-A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an open `branch_moved` or `test_tampering` defect even when the integration branch did not move, and the messages of these two defects name both ways out. To drop the attempt, run `fx story restart <REQ-nnn/S-n> --reason "<text>" --cause <cause>`: the old tip of the story branch stays in a backup tag, and the next `fx story run` starts again at the integration tip. To keep a commit, put it on the integration branch first, then run that command. A commit made on a detached `HEAD` of the worktree is kept in a second tag, `backup/<REQ>-<S>-<7>-head`, which the command prints after the first one (`head_tag` with `--json`). A restart refuses uncommitted files (`STORY_UNCOMMITTED`): keep what you need, then run `git reset --hard` and `git clean -fd` in the worktree of the story. The scheduler never runs `fx story restart`.
+A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an open `branch_moved` or `test_tampering` defect even when the integration branch did not move, and the messages of these two defects name both ways out. To drop the attempt, run `fx story restart <REQ-nnn/S-n> --reason "<text>" --cause <cause>`: the old tip of the story branch stays in a backup tag, and the next `fx story run` starts again at the integration tip. To keep a commit, put it on the integration branch first, then run that command. A commit made on a detached `HEAD` of the worktree is kept in a second tag, `backup/<REQ>-<S>-<7>-head`, which the command prints after the first one (`head_tag` with `--json`). A restart refuses uncommitted and untracked files (`STORY_UNCOMMITTED`): keep what you need, then run `git reset --hard` and `git clean -fd` in the worktree of the story. It refuses what `git status` shows: an ignored file, or an edit of a file marked `assume-unchanged` or `skip-worktree`, does not stop it and goes with the worktree. It first takes the lock of the list of worktrees, then reads the worktree and the branch: a commit made while it waited goes into the backup tag, and a file left uncommitted or untracked stops it. A lock that stays held for 60 seconds fails the command (`RESTART_GIT_FAILED`), and nothing is recorded or removed. The scheduler never runs `fx story restart`.
+
+### The copy of discarded files
+
+A step of a story starts from the last commit, so it throws away the changed files of the story worktree: what an interrupted run left, or what you changed there by hand before the step. A landing does the same when it removes the worktree. Before anything is thrown away, the files are committed on a local ref, `refs/fx/discarded/<REQ-nnn-S-n>/<time>-<commit>`. The step prints the ref on stderr and its `discard` record names it in `kept`; a landing prints it on its own line and writes no record.
+
+A step also throws files away while it works: before an agent tries again, after the proofs and checks of a fix round, when it takes a commit back, and when it takes back what changed outside the writable paths of an agent. What you change in the worktree meanwhile goes with them, so the same copy is made first, on `refs/fx/discarded/<REQ-nnn-S-n>-step/<time>-<commit>`. The step prints the ref; a `discard` record, when there is one, names it. Such a copy holds the work of the agent too. Your change is thrown away all the same: stop the run before you edit.
+
+| To | Run |
+|---|---|
+| list the copies | `git for-each-ref refs/fx/discarded/` |
+| see the files of a copy | `git show --stat <ref>` |
+| get a file back | `git restore --source=<ref> -- <path>` |
+| delete a copy | `git update-ref -d <ref>`, and remove the folder of the same name in `.fx/discarded/` when there is one |
+
+- The five latest copies of each story stay, and apart from them the five latest of a `-step` folder (the copy made after a question or a dispute is among the first five); a discard that ends well deletes the older ones, each with the files moved for it. One that fails after its copy names the ref in its error and deletes none.
+- **A file git cannot copy is moved**: one that cannot be read, or whose text does not fit the encoding that `.gitattributes` gives it. It goes, as it is, to `.fx/discarded/<REQ-nnn-S-n>/<time>-<commit>/<path>` in the main checkout (`<REQ-nnn-S-n>-step` for a copy made while a step works), and the command goes on. A line on stderr and the message of the copy's commit name it. Look at it, then remove that folder. When a step takes back what changed outside the writable paths, such a file is moved only from a path that is put back (or that differs from it by letter case only); any other one inside the writable paths stays.
+- **A discard that git does not end stops the command** (`WORKTREE_NOT_CLEAN`): git puts no file back that a sparse checkout or a `skip-worktree` mark leaves out, nor removes a folder that you put in its place. A plain file that you put there does not stop the command: git removes it in a sparse checkout, once it is in the copy, and leaves it under such a mark (in the copy too, when another file changed). Any other tracked file that is missing at the end stops it too, whoever removed it: the next commit would remove the file. A file that a sparse checkout or a `skip-worktree` mark leaves out can be missing with no error, and no commit of a step removes it. The error names these paths and the copy, and no older copy is deleted. Move away what stands at each path, its folder too, then run the command again. Each run that stops so makes a copy, and these count among the five latest: look at the first one before a later discard deletes it. A landing goes on, since it removes the whole worktree.
+- When the copy cannot be made, nothing is thrown away and the command stops (`WORKTREE_NOT_COPIED`). The same code stops it when a file can be neither copied nor moved, for example one that cannot be read and whose name is not UTF-8: that file stays in the worktree, and the error names the copy of the others. Correct the cause, then run it again.
+- **Not copied**:
+  - a file that you change between the copy and the discard that follows it at once;
+  - an ignored file that is not staged. It stays in the worktree, except at a landing. One that stands below or in place of a file or a folder that is put back is copied, since git removes it. When only your own new `.gitignore`, not staged, hides it, the discard of that `.gitignore` shows it to git: the next discard throws it away, after a copy;
+  - a rule that you add to `.git/info/exclude` while an agent works: the file is put back as it was before the run;
+  - a staged text when the file on disk has another one or is gone;
+  - a file marked `skip-worktree`, when no other file changed and a landing removes the worktree;
+  - what is left of a worktree whose removal was cut after its `.git` was gone.
+- The copies stay on this machine: no command of `fx` pushes them, nor does a push of branches or tags. `git push --mirror` would. `fx clean checkout` keeps a checkout that holds one, also after the landing of its story, and names the ref. To let the checkout go: while nothing runs there, look at the copy, then delete it as above. The commit of a deleted copy does not keep the checkout: its email, `discarded@fx.invalid`, tells it from the work of a person. A file in `.fx/discarded/` keeps the checkout too.
 
 ### The paths of the commits
 

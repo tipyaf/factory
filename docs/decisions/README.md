@@ -15,7 +15,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0009](ADR-0009-state-git-and-database.md) | State: knowledge in git, operational state in a database | Accepted |
 | [0010](ADR-0010-ui-stack-react-spa-sse.md) | UI: React SPA fed by an SSE event stream | Accepted |
 | [0011](ADR-0011-tdd-protected-tests.md) | TDD: tests written before code by a dedicated agent, off-limits to the dev | Accepted |
-| [0012](ADR-0012-essential-tests-budget.md) | Test what matters: a test budget | Accepted |
+| [0012](ADR-0012-essential-tests-budget.md) | Test what matters: a test budget | Accepted, amended by ADR-0077 |
 | [0013](ADR-0013-mutation-testing-per-story.md) | Mutation testing per story, targeted at business logic | Superseded by ADR-0014 |
 | [0014](ADR-0014-mutation-testing-per-request.md) | Mutation testing once per request, non-blocking | Accepted |
 | [0015](ADR-0015-ui-acceptance-without-screenshots.md) | UI acceptance against mockups, without screenshot comparison | Accepted |
@@ -75,10 +75,15 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0069](ADR-0069-session-context-guard.md) | Session context guard: compact at 35-45 %, hand off and clear at 55 %, stop at 60 % (project hook) | Accepted |
 | [0070](ADR-0070-kernel-agent-context-management.md) | Kernel agent context management (ADR-0069's rule for the agents the kernel runs: working window, measure first, hard stop in enforce, bounded tuning) | Accepted |
 | [0071](ADR-0071-factory-box-linux-sandbox.md) | The factory box: a Linux sandbox machine, local or remote | Accepted with amendments (design agreed with the user on 2026-12-15; the spike of the same day confirmed it on a Mac and amended it, see "Amendments from the spike") |
+| [0075](ADR-0075-component-library.md) | The component library: atoms, at most ten molecules, and entry rules (UN-15) | Accepted (2026-12-30) |
+| [0077](ADR-0077-useful-tests-only.md) | Useful tests only: when a test is written, at which level, how one is merged or removed (UN-50) | Accepted (user, 2026-12-30) |
+| [0078](ADR-0078-fewer-review-rounds.md) | Fewer review rounds: nothing that blocks is put off, a fresh reader before each paid round and each push, a correction closes the class (UN-51) | Accepted (user, 2026-12-31) |
+| [0079](ADR-0079-no-legacy.md) | No legacy: a known defect enters the main version only as a last resort, with four conditions and the yes of the user (UN-52) | Accepted (user, 2026-12-31) |
 
 ## Open (proposed, not decided)
 | ADR | Subject | Status |
 |---|---|---|
 | [0072](ADR-0072-installs-on-another-machine.md) | Installs on another machine: gateway in front of the core, row-level security in Postgres (UN-34) | Accepted for the need, what the row-level security separates, and the reach (user, 2026-12-23); the rest is proposed until the W5 deployment specs |
 | [0073](ADR-0073-runner-container-exceptions.md) | Runner container: no image, a root made from the machine's own folders, and one exception on `/proc` | Accepted (user, 2026-12-23) |
-| [0076](ADR-0076-stop-for-a-cause.md) | A running process is stopped for a named cause, never for its duration (UN-49) | Accepted (user, 2026-12-30), the five causes included. The watcher that applies them is not built yet. |
+| [0074](ADR-0074-one-state-folder-per-request.md) | State records: one folder per request, one reader, and a `landed` record that names its commit | Proposed (with the specs of REQ-084); the need, P-46, is agreed by the user (2026-12-20) |
+| [0076](ADR-0076-stop-for-a-cause.md) | A running process is stopped for a named cause, never for its duration (UN-49) | Accepted (user, 2026-12-30), the five causes included. `scripts/watch-run.ts` stops a command by itself for three of them (lost, useless result, a nearly full disk); a person judges the rest, and the kernel's own runs wait for a later request. |

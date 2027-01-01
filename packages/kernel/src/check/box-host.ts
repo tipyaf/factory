@@ -6,7 +6,7 @@ import { versionAtLeastMinimum } from "../story/sandbox.ts";
 /** The file that marks a factory box: written by the box recipe, root-owned. */
 export const BOX_MARKER = "/etc/factory-box/box";
 
-const LABELS = ["recipe version", "firewall", "bwrap", "userns (bwrap)", "sudo for dev"] as const;
+const LABELS = ["recipe version", "recipe started", "firewall", "bwrap", "userns (bwrap)", "sudo for dev"] as const;
 
 export type BoxFacts = Readonly<Record<string, string>>;
 
@@ -21,7 +21,7 @@ export function boxMarkerValid(facts: MarkerFacts | null, platform: string): boo
   return platform === "linux" && facts !== null && facts.type === "file" && facts.uid === 0 && (facts.mode & 0o022) === 0;
 }
 
-/** The five labels of `box-status.sh` read from its text: `<label>:<value>` split at the first colon; the first line of a label wins. */
+/** The six labels of `box-status.sh` read from its text: `<label>:<value>` split at the first colon; the first line of a label wins. */
 export function parseBoxStatus(text: string): BoxFacts {
   const facts: Record<string, string> = {};
   for (const line of text.split("\n")) {
@@ -42,22 +42,35 @@ export function recipeVersion(text: string): { readonly version: number } | { re
   return { version: Number(only.slice("RECIPE_VERSION=".length)) };
 }
 
+function versionOf(value: string | undefined): number | null {
+  return value !== undefined && /^\d+$/.test(value) ? Number(value) : null;
+}
+
 /** The recipe version the box reports: a number, or null for `none` or an unreadable value. */
 export function boxRecipe(facts: BoxFacts): number | null {
-  const value = facts["recipe version"];
-  return value !== undefined && /^\d+$/.test(value) ? Number(value) : null;
+  return versionOf(facts["recipe version"]);
+}
+
+/** What the box says of its recipe against the repository's. A recipe that started and did not finish counts: it may have changed the box. */
+function recipeProblem(facts: BoxFacts, repository: number): Problem | null {
+  const box = boxRecipe(facts);
+  const started = versionOf(facts["recipe started"]);
+  if (box !== null && box > repository) return problem("BOX_AHEAD", `the box is at recipe ${String(box)}, ahead of the repository's ${String(repository)}: update the repository`, 1);
+  if (started !== null && started > repository) {
+    return problem("BOX_AHEAD", `recipe ${String(started)} started in the box and did not finish, ahead of the repository's ${String(repository)}: update the repository`, 1);
+  }
+  if (box === null || box < repository) return problem("BOX_BEHIND", `the box is at recipe ${box === null ? "none" : String(box)}, behind the repository's ${String(repository)}: run fx box upgrade`, 1);
+  return null;
 }
 
 /** The problems of a box, in order, given what its status said and the repository's recipe version. */
 export function boxStatusProblems(facts: BoxFacts, repository: number): Problem[] {
-  const version = facts["recipe version"];
-  if (LABELS.some((label) => facts[label] === undefined) || version === undefined || !(version === "none" || /^\d+$/.test(version))) {
-    return [problem("BOX_STATUS_UNREADABLE", "the box status lacks a label or has a recipe version that is neither digits nor none", 1)];
+  const readable = [facts["recipe version"], facts["recipe started"]].every((value) => value === "none" || versionOf(value) !== null);
+  if (LABELS.some((label) => facts[label] === undefined) || !readable) {
+    return [problem("BOX_STATUS_UNREADABLE", "the box status lacks a label or has a recipe version that is neither digits nor none: run fx box up from an up-to-date checkout", 1)];
   }
-  const found: Problem[] = [];
-  const box = boxRecipe(facts);
-  if (box === null || box < repository) found.push(problem("BOX_BEHIND", `the box is at recipe ${version}, behind the repository's ${String(repository)}: run fx box upgrade`, 1));
-  else if (box > repository) found.push(problem("BOX_AHEAD", `the box is at recipe ${version}, ahead of the repository's ${String(repository)}: update the repository`, 1));
+  const recipe = recipeProblem(facts, repository);
+  const found: Problem[] = recipe === null ? [] : [recipe];
   if (facts["firewall"] !== "active") found.push(problem("BOX_FIREWALL", "the box firewall is not active", 1));
   if (!versionAtLeastMinimum(facts["bwrap"] ?? null)) found.push(problem("BOX_BWRAP_OLD", "bwrap in the box is missing, unreadable or older than 0.12.0", 1));
   if (facts["userns (bwrap)"] !== "ok") found.push(problem("BOX_USERNS", "bwrap cannot create a user namespace in the box", 1));

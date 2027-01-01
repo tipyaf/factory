@@ -17,13 +17,13 @@ import { answeredChanged, DESIGNER_POLICY, designerChecklistProblems, designerPl
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
 import { removeInside, writeInside } from "./inside.ts";
-import { readExclude, restoreExclude } from "./scope.ts";
-import { removeWorktree, undoHiding } from "./planner.ts";
+import { readExclude, readKeptExclude, restoreExclude } from "./scope.ts";
+import { freshWorktree, removeWorktree, undoHiding } from "./planner.ts";
+import { giveRequest, type GivenRequest } from "./judged-request.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { copyStaged } from "./spec-copy.ts";
 import { noFollowAnySupported, platformRefusal, stageRequestFolder, type StagedFile } from "./spec-stage.ts";
-import { linkDependencies } from "./start.ts";
 import { recorded } from "./util.ts";
 import { changedFiles } from "./worktree.ts";
 
@@ -141,7 +141,7 @@ interface Run {
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
-async function runInWorktree(input: DesignerInput, before: string, main: ReadonlyMap<string, string>, worktree: string): Promise<Run> {
+async function runInWorktree(input: DesignerInput, before: string, given: GivenRequest, main: ReadonlyMap<string, string>, worktree: string): Promise<Run> {
   const { root, request } = input;
   const none = (problems: readonly Problem[]): Run => ({ written: [], problems });
   const folder = `.factory/requests/${request}`;
@@ -166,7 +166,7 @@ async function runInWorktree(input: DesignerInput, before: string, main: Readonl
   const prompt = designerPrompt({
     templates: await promptTemplates(),
     request,
-    requestText: before,
+    requestText: given.prompt,
     turn: input.turn,
     components: Object.entries(config.components).map(([id, component]) => ({ id, path: component.path })),
     rules,
@@ -207,7 +207,7 @@ async function runInWorktree(input: DesignerInput, before: string, main: Readonl
 
   const protectedProblems: Problem[] = [];
   const textOf = (path: string): string | undefined => staged.files.find((file) => file.path === path)?.bytes.toString("utf8");
-  if (requestChanged(before, textOf(requestPath))) protectedProblems.push(failure("DESIGN_WRITE_PROTECTED", `the designer changed ${requestPath}; it may change none of it`, requestPath));
+  if (requestChanged(given.file, textOf(requestPath))) protectedProblems.push(failure("DESIGN_WRITE_PROTECTED", `the designer changed ${requestPath}; it may change none of it`, requestPath));
   const answersStaged = textOf(answersPath);
   const answersChanged = answersText === undefined ? answersStaged !== undefined : requestChanged(answersText, answersStaged);
   if (answersChanged) protectedProblems.push(failure("DESIGN_WRITE_PROTECTED", `the designer changed ${answersPath}; it may change none of it`, answersPath));
@@ -227,17 +227,15 @@ async function runInSandbox(input: DesignerInput, before: string, main: Readonly
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/designer`;
-  const excludeOriginal = await readExclude(root);
+  const excludeOriginal = await readKeptExclude(root);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-designer`);
   try {
-    await removeWorktree(root, worktree, branch);
-    await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
-    await linkDependencies(root, worktree);
+    await freshWorktree(root, worktree, branch, config.mainBranch);
+    const given = await giveRequest(root, worktree, request, before);
     const target = `.factory/requests/${request}`;
-    await writeInside(worktree, `${target}/request.md`, before);
     for (const name of DOSSIER_FILES) await removeInside(worktree, `${target}/${name}`);
     for (const [name, content] of bytes) await writeInside(worktree, `${target}/${name}`, content);
-    return await runInWorktree(input, before, main, worktree);
+    return await runInWorktree(input, before, given, main, worktree);
   } catch (error) {
     return { written: [], problems: [failure("DESIGN_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {

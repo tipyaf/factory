@@ -119,7 +119,10 @@ async function healed(handle: FileHandle, path: string, line: string): Promise<s
 export async function appendLine(path: string, line: string): Promise<void> {
   const handle = await open(path, "a+");
   try {
-    await handle.appendFile(await healed(handle, path, line));
+    // One write call, so that lines of two processes never mix: `appendFile` writes a long text in parts.
+    const bytes = Buffer.from(await healed(handle, path, line));
+    let written = 0;
+    while (written < bytes.length) written += (await handle.write(bytes, written)).bytesWritten;
   } finally {
     await handle.close();
   }

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { diffInputs, findSecrets, secretProblems } from "../check/secrets.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runGate } from "../gate/run.ts";
-import { branchExists, git, gitOk } from "../git/git.ts";
+import { branchExists, git, gitFailure, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
@@ -18,6 +18,10 @@ import { redBaseline } from "../story/integrity.ts";
 import { buildChecklist, checkCommitOrder, checkedTipProblems, landDefectKind, roundCommitProblems, stateCommitFiles, supersededRounds, type BuildItem, type LandRefusal, type StoryCommit } from "../story/land.ts";
 import { appendDefect } from "./diagnose.ts";
 import { runChecks } from "./green.ts";
+import { checkIdentity } from "./check-identity.ts";
+import { keptChecks } from "./check-memo.ts";
+import { checkReuse } from "../story/check-identity.ts";
+import { keepAndDiscard, keptText, withCopy } from "./discard.ts";
 import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
 import { writeInside } from "./inside.ts";
 import { readContents, scanContents, scannedDiff, writeBlob } from "./state-commit.ts";
@@ -66,10 +70,12 @@ function reviewItem(on: boolean, closed: boolean, target: string): BuildItem {
   return closed ? { id: "review-closed" } : item("review-closed", [problem("REVIEW_OPEN", `${target} has no closed review`, 1)]);
 }
 
-/** Runs the checks, writes the `build` checklist and runs the `build` gate; returns its problems and whether a check failed. */
+/** Takes the kept checks of an unchanged content or else runs them, writes the `build` checklist and runs the `build` gate; returns its problems and whether a check failed. */
 async function buildGate(context: StoryContext, clock: Clock, order: readonly Problem[], integrity: readonly Problem[]): Promise<{ problems: Problem[]; checkFailed: boolean }> {
   const { root, target, config } = context;
-  const checks = await runChecks(context);
+  const kept = keptChecks(context.names.worktree);
+  const reuse = checkReuse(kept, await checkIdentity(context));
+  const checks = reuse.reused && kept !== undefined ? kept.checks : await runChecks(context);
   const failed = (name: string): Problem[] => (checks.find((check) => check.name === name)?.ok === true ? [] : [problem("CHECK_FAILED", `${name} fails`, 1)]);
   const steps = await readSteps(root);
   const baseline = redBaseline(steps, target);
@@ -89,7 +95,7 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
   const outcome = await runGate({ root, stage: "build", target, fs: nodeFs, records, level: config.level, at: clock() });
   const checkFailed = checks.some((check) => !check.ok);
   if (outcome.kind === "missing-checklist") return { problems: [problem("CHECKLIST_MISSING", `checklist not found: ${outcome.checklist}`, 1)], checkFailed };
-  await appendRecord(join(root, GATES_FILE), outcome.record);
+  await appendRecord(join(root, GATES_FILE), { ...outcome.record, reuse });
   return { problems: outcome.record.problems.map((entry) => ({ ...problem(entry.code, entry.message, entry.line), path: entry.path })), checkFailed };
 }
 
@@ -99,7 +105,7 @@ async function merge(context: StoryContext, story: string): Promise<{ ok: true; 
   const base = await gitOk(["rev-parse", `refs/heads/${names.integrationBranch}`], root);
   const result = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", base, story], root);
   const [tree = "", ...files] = result.stdout.split("\n").filter((line) => line !== "");
-  if (result.code !== 0) return { ok: false, files: files.length > 0 ? files : [result.stderr.trim()] };
+  if (result.code !== 0) return { ok: false, files: files.length > 0 ? files : [gitFailure(result)] };
   const commit = await gitOk(["commit-tree", tree, "-p", base, "-p", story, "-m", `land(${target})`], root);
   await gitOk(["update-ref", `refs/heads/${names.integrationBranch}`, commit, base], root);
   return { ok: true, commit };
@@ -155,26 +161,33 @@ async function recordLanded(context: StoryContext, clock: Clock, contents: Map<s
   contents.set(STEPS_FILE, Buffer.concat([steps, Buffer.from(`${JSON.stringify(landed)}\n`)]));
 }
 
-async function removeWorktree(context: StoryContext): Promise<void> {
+/**
+ * Removes the worktree and ends the landing. A file that a person changed or added there since the checks is copied on a
+ * local ref first, which `detail` names; when it cannot be copied, the worktree stays and the next run tries again.
+ */
+async function removeWorktree(context: StoryContext, clock: Clock, detail: string): Promise<StepOutcome> {
   await restoreTests(context);
-  await gitOk(["worktree", "remove", "--force", context.names.worktree], context.root);
+  const discarded = await keepAndDiscard(context, clock(), "start", { removed: true });
+  await withCopy(() => discarded?.kept, () => gitOk(["worktree", "remove", "--force", context.names.worktree], context.root));
+  return { ok: true, detail: discarded === undefined ? detail : `${detail}; ${keptText(discarded)}` };
 }
 
-/** Removes the worktree of a finished landing, also one that an earlier removal left in part. */
-async function removeLeftWorktree(context: StoryContext): Promise<void> {
+/** Removes the worktree of a finished landing, also one that an earlier removal left in part: git reads nothing there any more, so no copy is made. */
+async function removeLeftWorktree(context: StoryContext, clock: Clock, detail: string): Promise<StepOutcome> {
   const { root, names } = context;
   const real = (path: string): Promise<string> => realpath(path).catch(() => path);
   const listed = parseWorktrees(await gitOk(["worktree", "list", "--porcelain"], root));
   const paths = await Promise.all(listed.map((entry) => real(entry.path)));
   const registered = paths.includes(await real(names.worktree));
-  if (!removalCut({ registered, dotGit: await isEntry(join(names.worktree, ".git")) })) return removeWorktree(context);
+  if (!removalCut({ registered, dotGit: await isEntry(join(names.worktree, ".git")) })) return removeWorktree(context, clock, detail);
   await rm(names.worktree, { recursive: true, force: true });
   await gitOk(["worktree", "prune"], root);
+  return { ok: true, detail };
 }
 
 /**
- * Finishes a landing cut after its merge: the `landed` record, the state commit, the worktree. Undefined when nothing
- * was missing. No check runs again (REQ-074/S-1).
+ * Finishes a landing cut after its merge: the `landed` record, the state commit, the worktree. No check runs again
+ * (REQ-074/S-1). An outcome ends the run of the story; undefined lets it go on.
  */
 export async function finishLanding(context: StoryContext, clock: Clock): Promise<StepOutcome | undefined> {
   const { root, target, names } = context;
@@ -208,8 +221,8 @@ export async function finishLanding(context: StoryContext, clock: Clock): Promis
     if (!recordedLanding) await recordLanded(context, clock, scanned.contents);
     await commitState(context, tip, scanned.contents);
   }
-  if (left) await removeLeftWorktree(context);
-  return { ok: true, detail: `landing on ${names.integrationBranch} finished` };
+  const detail = `landing on ${names.integrationBranch} finished`;
+  return left ? removeLeftWorktree(context, clock, detail) : { ok: true, detail };
 }
 
 /** A refused landing, with the defect that lets `fx story restart` run when the refusal is one that records it. */
@@ -272,6 +285,5 @@ export async function landStep(context: StoryContext, clock: Clock): Promise<Ste
   }
   await recordLanded(context, clock, scanned.contents);
   await commitState(context, merged.commit, scanned.contents);
-  await removeWorktree(context);
-  return { ok: true, detail: `landed on ${names.integrationBranch}` };
+  return removeWorktree(context, clock, `landed on ${names.integrationBranch}`);
 }

@@ -5,7 +5,7 @@ import { parse } from "yaml";
 import { commitStateRecords } from "../../../src/loop/state-commit.ts";
 import { exists } from "../../../src/loop/util.ts";
 import { ALLOW_FILE, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
-import { failingGit } from "../../support/failing-git.ts";
+import { failingGit, writingGit } from "../../support/failing-git.ts";
 import { CI, CI_FILE, commitByHand, HOST_FOLDER, landRefused, NAME_OR_TAKE_OFF, named, TAKE_OFF, type Refused } from "../../support/hand-commits.ts";
 import { commitOnBranch, RESTART_ARGS } from "../../support/integration-commit.ts";
 import { appendLine, fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, redDone, RED_TEST, RED_TEST_FILE, REQ, STEPS, TARGET, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
@@ -18,8 +18,12 @@ describe("REQ-004/S-6 commit order check and landing", () => {
     await withStoryRepo(async (repo) => {
       const worktree = await greenDone(repo);
       const before = await git(["rev-parse", INTEGRATION], repo.root);
-      const result = await fx(["story", "land", TARGET], repo.root);
+      const env = await writingGit(join(repo.root, "..", "late-git"), "merge-tree", join(worktree, "note.md"), "written after the checks");
+      const result = await fx(["story", "land", TARGET], repo.root, env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
+      const kept = await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1/"], repo.root);
+      expect(result.stdout).toContain(kept);
+      expect(await git(["show", `${kept}:note.md`], repo.root)).toBe("written after the checks");
       expect(await git(["log", "-1", "--format=%s", `${INTEGRATION}^`], repo.root)).toBe("land(REQ-010/S-1)");
       expect(await git(["log", "-1", "--format=%P", `${INTEGRATION}^`], repo.root)).toBe(`${before} ${await git(["rev-parse", STORY_BRANCH], repo.root)}`);
       expect(await git(["show", `${INTEGRATION}:${MATH_FILE}`], repo.root)).toBe(MATH_GOOD.trim());

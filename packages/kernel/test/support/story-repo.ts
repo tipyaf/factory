@@ -1,6 +1,7 @@
 import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { PINNED_CLAUDE_VERSION } from "./claude-pin.ts";
 import { repoRoot, run, type RunResult } from "./temp-workspace.ts";
 
 export const MAIN = join(repoRoot, "packages", "kernel", "src", "cli", "main.ts");
@@ -137,13 +138,17 @@ async function writeFiles(root: string, files: Readonly<Record<string, string>>)
   }
 }
 
+/** How the runners of the stack profile start Vitest, and how those of the fixtures do: without `pnpm`, each run starts seconds sooner. */
+export const PNPM_RUNNER = "pnpm vitest run";
+export const NODE_RUNNER = "node node_modules/vitest/vitest.mjs run";
+
 /**
  * Drops the `test_checks` and `install` keys, and their indented entries, from a stack profile: the
  * factory's own test checks need its `scripts/` folder, and its install needs a lockfile, which a
  * fixture project does not have. A rule that runs the kernel of the worktree (SEC-001) stays, and runs
- * the kernel of this checkout.
+ * the kernel of this checkout. The `unit` and `integration` runners start Vitest with `runner`; `PNPM_RUNNER` keeps the profile's own.
  */
-export function withoutTestChecks(profile: string): string {
+export function withoutTestChecks(profile: string, runner = NODE_RUNNER): string {
   const lines = profile.split("\n");
   const kept: string[] = [];
   let dropping = false;
@@ -153,7 +158,11 @@ export function withoutTestChecks(profile: string): string {
     if (!dropping) kept.push(line);
   }
   // The small project has its own `lint` script, and not the scripts of this repository.
-  return kept.join("\n").replaceAll("node packages/kernel/", `node ${repoRoot}/packages/kernel/`).replaceAll("node scripts/lint-changed.ts {changed}", "pnpm lint");
+  return kept
+    .join("\n")
+    .replaceAll("node packages/kernel/", `node ${repoRoot}/packages/kernel/`)
+    .replaceAll("node scripts/lint-changed.ts {changed}", "pnpm lint")
+    .replaceAll(PNPM_RUNNER, runner);
 }
 
 /**
@@ -274,6 +283,8 @@ export interface FakeRun {
   readonly read?: readonly string[];
   /** Name of a folder of mode 0000, with a file in it, left under `CLAUDE_CODE_TMPDIR`: clean it with `removeSessionFolders`. */
   readonly closedFolder?: string;
+  /** Absolute path of a file: after its changes, the run waits until it exists before it prints and exits. */
+  readonly until?: string;
 }
 
 export interface StreamLine {
@@ -291,7 +302,7 @@ export interface FakeClaude {
 }
 
 /** Writes a fake `claude` in `dir` that plays `runs` in order (the last one repeats). */
-export async function fakeClaude(dir: string, runs: readonly FakeRun[], version = "2.1.307"): Promise<FakeClaude> {
+export async function fakeClaude(dir: string, runs: readonly FakeRun[], version = PINNED_CLAUDE_VERSION): Promise<FakeClaude> {
   await mkdir(dir, { recursive: true });
   const log = join(dir, "claude-calls.jsonl");
   const scenario = join(dir, "scenario.json");
