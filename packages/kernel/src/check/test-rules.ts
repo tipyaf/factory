@@ -1,65 +1,25 @@
-import { regexClose, startsRegex } from "./coverage.ts";
+import { regexEnd, startsRegex } from "./coverage.ts";
 
 const DISABLED_TEST =
   /\b(?:it|test|describe|suite)\.(?:only|skip|todo|skipIf|runIf)\b|\b(?:xit|xdescribe|fit|fdescribe)\(/;
 
 /** A `(` after one of these opens a condition: what follows its `)` is a statement. */
-const CONDITION_HEAD = /(?<![\w$#]|\.\s*)(?:if|while|for(?:\s+await)?|with)\s*$/;
-/** A `{` after one of these opens an object, not a block. */
-const OBJECT_HEAD = /(?:[([,=:?&|]|(?<![\w$.#])(?:return|yield|await|typeof|in|of|throw|case))$/;
-
-/** What the code before a slash tells. */
-interface Before {
-  /** The index of the last character of code, and of the one before it; -1 when there is none. */
-  readonly last: number;
-  readonly previous: number;
-  /** Whether the last `)` closed a condition, and the last `}` a block. */
-  readonly condition: boolean;
-  readonly block: boolean;
-}
+const CONDITION_HEAD = /(?<![\w$.])(?:if|while|for(?:\s+await)?|with)\s*$/;
 
 /**
- * `startsRegex`, with what the last character does not tell: a division follows a string, `x++`, `x!` or an object, a
- * regex follows the `)` of a condition, and the `}` of a block that ends its line.
+ * `startsRegex`, with what the last character does not tell: a division follows a string, `x++` or `x!`, a regex follows
+ * the `)` of a condition, and a `}` that ends its line.
  */
-function regexStarts(source: string, before: Before, slash: number): boolean {
-  const { last, previous, condition, block } = before;
+function regexStarts(source: string, last: number, slash: number, condition: boolean): boolean {
   const c = source.charAt(last);
   if (last >= 0) {
     if (c === "'" || c === '"' || c === "`") return false;
     if ((c === "+" || c === "-") && source.charAt(last - 1) === c) return false;
-    // `x !` asserts only on the line of `x`.
-    if (c === "!" && previous >= 0 && !source.slice(previous + 1, last).includes("\n") && !regexStarts(source, { ...before, last: previous, previous: -1 }, last)) return false;
+    if (c === "!" && /[^\s]/.test(source.charAt(last - 1)) && !startsRegex(source, last - 1)) return false;
     if (c === ")") return condition;
-    // The `</` of a closing tag. `testSegments` reads it after REQ-089/S-2.
-    if (c === "<" && slash === last + 1) return false;
-    if (c === "}") return block && source.slice(last + 1, slash).includes("\n");
+    if (c === "}") return source.slice(last + 1, slash).includes("\n");
   }
   return startsRegex(source, last);
-}
-
-const blank = (ch: string): string => (ch === "\n" ? "\n" : " ");
-
-/** Writes the string literal whose quote is at `start` to `out` as spaces; the index after it, or the end of its line. */
-function maskQuoted(source: string, start: number, out: string[]): number {
-  let i = start + 1;
-  out.push(" ");
-  while (i < source.length) {
-    const c = source[i] ?? "";
-    if (c === "\\") {
-      const crlf = source[i + 1] === "\r" && source[i + 2] === "\n";
-      out.push(blank(c), blank(source[i + 1] ?? ""));
-      if (crlf) out.push("\n");
-      i += crlf ? 3 : 2;
-    } else if (c === "\n") {
-      break;
-    } else {
-      out.push(" ");
-      i += 1;
-      if (c === source[start]) break;
-    }
-  }
-  return i;
 }
 
 /**
@@ -74,18 +34,11 @@ function maskStrings(source: string, codeOnly = false, templates?: Map<number, n
   const parentheses: boolean[] = [];
   /** Whether the last `)` closed a condition. */
   let condition = false;
-  /** For each open brace of code, whether it opens a block; then whether the last one closed did. */
-  const blocks: boolean[] = [];
-  let block = false;
   let i = 0;
   let inTemplate = false;
   /** The end of the last code or literal, which tells a regex literal from a division. */
   let last = -1;
-  let previous = -1;
-  const reach = (at: number): void => {
-    previous = last;
-    last = at;
-  };
+  const blank = (ch: string): string => (ch === "\n" ? "\n" : " ");
 
   while (i < source.length) {
     const ch = source[i] ?? "";
@@ -98,7 +51,7 @@ function maskStrings(source: string, codeOnly = false, templates?: Map<number, n
         out.push(" ");
         templates?.set(opened.pop() ?? i, i + 1);
         inTemplate = false;
-        reach(i);
+        last = i;
         i += 1;
       } else if (ch === "$" && next === "{") {
         out.push("  ");
@@ -121,14 +74,30 @@ function maskStrings(source: string, codeOnly = false, templates?: Map<number, n
       const comment = source.slice(i, stop);
       out.push(codeOnly ? comment.replace(/[^\n]/g, " ") : comment);
       i = stop;
-    } else if (ch === "/" && regexStarts(source, { last, previous, condition, block }, i) && regexClose(source, i) !== undefined) {
-      const stop = regexClose(source, i) ?? i + 1;
+    } else if (ch === "/" && regexStarts(source, last, i, condition)) {
+      const stop = regexEnd(source, i);
       out.push(" ".repeat(stop - i));
-      reach(stop - 1);
+      last = stop - 1;
       i = stop;
     } else if (ch === "'" || ch === '"') {
-      i = maskQuoted(source, i, out);
-      reach(i - 1);
+      out.push(" ");
+      i += 1;
+      while (i < source.length) {
+        const c = source[i] ?? "";
+        if (c === "\\") {
+          const crlf = source[i + 1] === "\r" && source[i + 2] === "\n";
+          out.push(blank(c), blank(source[i + 1] ?? ""));
+          if (crlf) out.push("\n");
+          i += crlf ? 3 : 2;
+        } else if (c === "\n") {
+          break;
+        } else {
+          out.push(" ");
+          i += 1;
+          if (c === ch) break;
+        }
+      }
+      last = i - 1;
     } else if (ch === "`") {
       out.push(" ");
       opened.push(i);
@@ -150,10 +119,8 @@ function maskStrings(source: string, codeOnly = false, templates?: Map<number, n
       }
       if (ch === "(") parentheses.push(CONDITION_HEAD.test(source.slice(Math.max(0, i - 40), i)));
       else if (ch === ")") condition = parentheses.pop() === true;
-      else if (ch === "{") blocks.push(!OBJECT_HEAD.test(source.slice(Math.max(0, last - 10), last + 1)));
-      else if (ch === "}") block = blocks.pop() === true;
       out.push(ch);
-      if (!/\s/.test(ch)) reach(i);
+      if (!/\s/.test(ch)) last = i;
       i += 1;
     }
   }
@@ -181,8 +148,7 @@ const TEST_NAMES = ["it", "test", "describe", "suite"] as const;
 const HOOK_NAMES = ["beforeEach", "afterEach", "beforeAll", "afterAll", "aroundEach", "aroundAll"];
 /** Also reached through the context of a test, so after a dot. */
 const TEST_HOOK_NAMES = ["onTestFinished", "onTestFailed"];
-const CHAINED_NAME = /^!?\s*\??\.\s*([\w$]+)/;
-const MODIFIER = /^(?:only|skip|todo|skipIf|runIf)$/;
+const CHAINED_NAME = /^\s*\.\s*[\w$]+/;
 /** The two keys of the Vitest settings, written with a value or in their short form (`{ testTimeout }`). */
 const CONFIG_LIMIT = /\b(?:testTimeout|hookTimeout)\s*:(?!\s*0\b)|(?<=[{,]\s*)(?:testTimeout|hookTimeout)(?=\s*[,}])/g;
 /** The same keys between quotes: read in the source, where the name is still there. */
@@ -279,18 +245,15 @@ function testCalls({ code, names, namespace }: Read): IterableIterator<RegExpExe
 
 /**
  * The call that runs the test or the hook named before `from`: the last one, after `.each(…)`, `.runIf(…)`, type
- * arguments, a table in a template and the like. `modifiers` holds the index of each `.only` and the like that follows
- * a first call, as in `it.extend({…}).only`.
+ * arguments, a table in a template and the like.
  */
-function finalCall({ code, templates }: Read, from: number): { readonly args: readonly Argument[]; readonly modifiers: readonly number[] } {
+function finalCall({ code, templates }: Read, from: number): readonly Argument[] {
   let i = from;
-  let last: readonly Argument[] | undefined;
-  const modifiers: number[] = [];
+  let last: readonly Argument[] = [];
   for (;;) {
     const name = CHAINED_NAME.exec(code.slice(i));
     if (name !== null) {
       i += name[0].length;
-      if (last !== undefined && MODIFIER.test(name[1] ?? "")) modifiers.push(i - 1);
       continue;
     }
     const blank = code.slice(i).search(/\S/);
@@ -304,7 +267,7 @@ function finalCall({ code, templates }: Read, from: number): { readonly args: re
       const { args, close } = argumentsAt(code, open);
       last = args;
       i = close + 1;
-    } else return { args: last ?? [], modifiers };
+    } else return last;
   }
 }
 
@@ -317,12 +280,12 @@ const lineNumbers = (source: string, found: readonly number[]): readonly number[
  * Line numbers (from 1) of focused, skipped and to-do tests in code outside string literals: a modifier anywhere in the
  * chain of the call, or a key of its options. In a test under `host/`, a `runIf` or `skipIf` whose whole argument is a
  * darwin or linux platform test is not reported. A test that skips itself while it runs is `runtimeSkipLines`.
- * It reads the text and does not parse it. A slash is told from a regex literal by the code before it, so it may be read
- * wrong after the `}` of a block in a `case`, of a type or of a block followed by `!`, or after a JSX element; a quote or
- * a backtick there can then hide what follows. Some other forms are not seen: a test name between parentheses, options
- * held in a variable, a modifier written between brackets or held in a variable, a test renamed by another module, or in
- * the file otherwise than by `const name = test.extend(…)` or a static import of Vitest (`const t = it`,
- * `const { it: t } = …`), an early return, what follows a quote in the text of a JSX element.
+ * It reads the text and does not parse it, so some forms are not seen. This list is not complete: options held in a
+ * variable, a modifier written between brackets or held in a variable, or after `it!` or `it.extend({…})`, a test renamed
+ * by another module, or in the file otherwise than by `const name = test.extend(…)` or a static import of Vitest
+ * (`const t = it`, `const { it: t } = …`), an early return. A slash is read as a regex literal or as a division by the
+ * code before it: where that is wrong (`1. / 2`, `o.in / 2`, a regex after the `}` of a block on the same line), what
+ * follows may not be seen.
  */
 export function disabledTestLines(source: string, path?: string): readonly number[] {
   const host = path?.startsWith(HOST_TEST_FOLDER) === true;
@@ -338,14 +301,12 @@ export function disabledTestLines(source: string, path?: string): readonly numbe
   });
   const file = read(source);
   const chain = new RegExp(
-    `(?<![\\w$])(?:${file.names})(?:!?\\s*\\??\\.\\s*[\\w$]+)*?!?\\s*\\??\\.\\s*(?:only|skip|todo|skipIf|runIf)(?![\\w$])`,
+    `(?<![\\w$])(?:${file.names})(?:\\s*\\??\\.\\s*[\\w$]+)*?\\s*\\??\\.\\s*(?:only|skip|todo|skipIf|runIf)(?![\\w$])`,
     "g",
   );
   for (const match of readable(file.code).join("\n").matchAll(chain)) found.push(match.index + match[0].length - 1);
   for (const match of testCalls(file)) {
-    const { args, modifiers } = finalCall(file, match.index + match[0].length);
-    found.push(...modifiers);
-    const options = args[1];
+    const options = finalCall(file, match.index + match[0].length)[1];
     if (!isObject(options)) continue;
     const keys = [...options.code.matchAll(DISABLING_KEY), ...rawText(source, options).matchAll(QUOTED_DISABLING_KEY)];
     for (const key of keys) found.push(options.start + key.index);
@@ -357,12 +318,13 @@ export function disabledTestLines(source: string, path?: string): readonly numbe
  * Line numbers (from 1) of a call of `skip`, which skips a test while it runs (`ctx.skip()`, `({ skip }) => skip()`,
  * `ctx["skip"]()`, `ctx.skip.call(ctx)`). A context can be handed to any function, so the text does not tell what `skip`
  * belongs to: `list.skip(3)`, `function skip() {}` and a method `{ skip() {} }` are reported too. A test or a suite
- * before the dot (`it.skip(…)`) is left to `disabledTestLines`. Not seen: a context member kept under another name or
- * passed as a value, a member name held in a variable, `(ctx.skip)()`.
+ * before the dot (`it.skip(…)`) is left to `disabledTestLines`. Some forms are not seen, for example a context member kept
+ * under another name or passed as a value, a member name held in a variable, `(ctx.skip)()`, or what follows a slash read
+ * wrong (see `disabledTestLines`).
  */
 export function runtimeSkipLines(source: string): readonly number[] {
   const file = read(source);
-  const onTest = new RegExp(`(?<![\\w$])(?:${file.names})(?:!?\\s*\\??\\.\\s*[\\w$]+)*!?\\s*\\??\\.\\s*$`);
+  const onTest = new RegExp(`(?<![\\w$])(?:${file.names})(?:\\s*\\??\\.\\s*[\\w$]+)*\\s*\\??\\.\\s*$`);
   const dotted = [...file.code.matchAll(SKIP_CALL)]
     .map((match) => match.index)
     .filter((index) => !onTest.test(file.code.slice(0, index)));
@@ -376,12 +338,12 @@ export function runtimeSkipLines(source: string): readonly number[] {
 /**
  * Line numbers (from 1) of time limits written on a test or a hook: a last argument other than 0, a `timeout` option
  * other than 0, or a `testTimeout` or `hookTimeout` (ADR-0076). Text in strings and comments is not code.
- * It reads the text, so some forms are not seen: a limit held in a variable that is not an argument, a setting assigned
- * (`config.testTimeout = 5`) or whose key stands between brackets, a test renamed by another module, or in the file
- * otherwise than by `const name = test.extend(…)` or a static import of Vitest, and a regex right after a `}` on the
- * same line. Shared options in the second place
- * (`it("name", RETRY, run)`) or spread into the options are refused, whatever they hold, and so is a key that stands
- * alone between braces or commas, even where the code only reads it.
+ * It reads the text, so some forms are not seen. This list is not complete: a limit held in a variable that is not an
+ * argument, a setting assigned (`config.testTimeout = 5`) or whose key stands between brackets, a test renamed by
+ * another module, or in the file otherwise than by `const name = test.extend(…)` or a static import of Vitest, and what
+ * follows a slash read wrong (see `disabledTestLines`).
+ * Shared options in the second place (`it("name", RETRY, run)`) or spread into the options are refused, whatever they
+ * hold, and so is a key that stands alone between braces or commas, even where the code only reads it.
  */
 export function timeLimitLines(source: string): readonly number[] {
   const file = read(source);
@@ -393,7 +355,7 @@ export function timeLimitLines(source: string): readonly number[] {
   }
   const written = (argument: Argument): number => argument.start + Math.max(0, source.slice(argument.start).search(/\S/));
   for (const match of testCalls(file)) {
-    const { args } = finalCall(file, match.index + match[0].length);
+    const args = finalCall(file, match.index + match[0].length);
     const hook = /^(?:before|after|around|onTest)/.test(match[1] ?? match[2] ?? "");
     const options = hook ? undefined : args[1];
     const object = isObject(options);
