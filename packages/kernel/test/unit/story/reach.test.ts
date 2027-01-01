@@ -267,7 +267,7 @@ describe("REQ-064/S-2 the dispute of a support file that a check refuses", () =>
     expect(dispute?.claim).toContain("Opened by the factory");
     expect(dispute?.claim.endsWith(SENTENCE), dispute?.claim).toBe(true);
 
-    const warned = reachDispute({ ...held, sourceWarnings: [{ file: "packages/kernel/src/math.ts", line: 3, rule: "demo/rule", message: "Unexpected any.", severity: "warning" }] });
+    const warned = reachDispute({ ...held, inSources: [{ file: "packages/kernel/src/math.ts", line: 3, rule: "demo/rule", message: "Unexpected any.", severity: "warning" }] });
     expect(warned?.claim).toContain("the test is right (packages/kernel/src/math.ts:3 demo/rule: Unexpected any.).");
 
     const opened = step({ step: "dispute", n: 1 });

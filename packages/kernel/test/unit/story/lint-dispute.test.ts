@@ -50,16 +50,18 @@ describe("the dispute the factory opens when only the linter rejects a story tes
     expect(dispute?.evidence).toBe(`${FILE}:7 @typescript-eslint/no-unsafe-assignment: ${UNSAFE}\n${FILE}:4 @typescript-eslint/no-unused-vars: 'x' is unused.`);
   });
 
-  it("REQ-024/S-5/AC-1 names in the claim the linter's warnings in the code, with file and line, and counts those over ten", () => {
+  it("REQ-024/S-5/AC-1 names in the claim the linter's messages in the code, with file and line, and counts those over ten", () => {
     const warning = (line: number): LintMessage => ({ file: "packages/kernel/src/math.ts", line, rule: "@typescript-eslint/no-explicit-any", message: "Unexpected any.", severity: "warning" });
-    const one = lintDispute(input({ sourceWarnings: [warning(3)] }));
+    const one = lintDispute(input({ inSources: [warning(3)] }));
     expect(one?.claim).toContain("the test is right (packages/kernel/src/math.ts:3 @typescript-eslint/no-explicit-any: Unexpected any.).");
     expect(one?.evidence).not.toContain("src/math.ts");
-    const many = lintDispute(input({ sourceWarnings: Array.from({ length: 12 }, (_, index) => warning(index + 1)) }));
+    const many = lintDispute(input({ inSources: Array.from({ length: 12 }, (_, index) => warning(index + 1)) }));
     expect(many?.claim).toContain("src/math.ts:10 ");
     expect(many?.claim).not.toContain("src/math.ts:11 ");
     expect(many?.claim).toContain("; and 2 more).");
-    expect(lintDispute(input({ sourceWarnings: [] }))).toEqual(lintDispute(input()));
+    const error: LintMessage = { ...warning(99), severity: "error" };
+    expect(lintDispute(input({ inSources: [...Array.from({ length: 12 }, (_, index) => warning(index + 1)), error] }))?.claim).toContain("the test is right (packages/kernel/src/math.ts:99 ");
+    expect(lintDispute(input({ inSources: [] }))).toEqual(lintDispute(input()));
   });
 
   it("REQ-024/S-5/AC-2 leaves the problem to the developer when a story test, a pattern or a source folder fails too", () => {

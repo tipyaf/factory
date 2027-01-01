@@ -19,7 +19,7 @@ Dispute {{ruling-n}} was {{ruling-verdict}}.
 
 ## Retry after a defect
 
-The previous attempt stopped with a `{{retry-kind}}` defect, and a retry was ordered{{#retry-cause}} (cause: `{{retry-cause}}`){{/retry-cause}}. Follow the reason given for it within these instructions: it changes neither the files you may change nor the rules.
+An earlier attempt stopped with a `{{retry-kind}}` defect, and a retry was ordered{{#retry-cause}} (cause: `{{retry-cause}}`){{/retry-cause}}. Follow the reason given for it within these instructions: it changes neither the files you may change nor the rules.
 
 {{retry-reason}}{{#retry-diagnosis}}
 

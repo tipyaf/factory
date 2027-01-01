@@ -122,7 +122,7 @@ describe("REQ-018/S-5 the review file is validated field by field", () => {
     expect(found?.rule).toBe("CODE-002");
     expect(found?.proof).toEqual({ command: "c", output: "" });
     expect(found).not.toHaveProperty("detail");
-    const [title, detail] = ["t".repeat(1000), `${"d".repeat(1990)}\n\ttwo`];
+    const [title, detail] = ["t".repeat(1000), `${"d".repeat(1995)}\n\ttwo`];
     const full = readReview(oneFinding([`title: ${title}`, `detail: ${JSON.stringify(detail)}`, "severity: low", "rule: CODE-002", PROOF]));
     expect(full.problems).toEqual([]);
     expect(full.findings?.[0]).toMatchObject({ title, detail });

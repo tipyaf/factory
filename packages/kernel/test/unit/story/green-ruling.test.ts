@@ -48,7 +48,15 @@ describe("REQ-006/S-2 the reason of a retry reaches the developer", () => {
 
   it("REQ-006/S-2/AC-3 the retry of the developer's last defect is found until a step makes progress", () => {
     expect(retryNote(STUCK, [SORT], TARGET)).toEqual(NOTE);
-    expect(retryNote([...STUCK, step("04", "dispute"), step("05", "ruling")], [SORT], TARGET)).toEqual(NOTE);
+    const ruled = (verdict: "accepted" | "rejected", stuck = STUCK): StepRecord[] => [...stuck, step("04", "dispute"), step("05", "ruling", { verdict })];
+    for (const verdict of ["accepted", "rejected"] as const) expect(retryNote(ruled(verdict), [SORT], TARGET), verdict).toEqual(NOTE);
+    // A fault of a test, by the cause of the retry or by the diagnosis, ends when the arbiter corrects the test.
+    const inTest = [step("01", "red"), defect("02", "stuck", { diagnosis: { ...DIAGNOSIS, cause: "test" } })];
+    for (const [stuck, order] of [[STUCK, { ...SORT, cause: "test" }], [inTest, retry("03", "Dispute the test.")]] as const) {
+      expect(retryNote(ruled("accepted", stuck), [order], TARGET), order.reason).toBeUndefined();
+      expect(retryNote(ruled("rejected", stuck), [order], TARGET)?.reason).toBe(order.reason);
+      expect(retryNote([...ruled("accepted"), defect("06", "stuck")], [order, { ...order, at: "07" }], TARGET)?.reason, "a later retry").toBe(order.reason);
+    }
     for (const name of ["red", "review_red", "green", "review_fixed", "landed"] as const) expect(retryNote([...STUCK, step("04", name)], [SORT], TARGET), name).toBeUndefined();
     expect(retryNote([...STUCK, step("04", "green", { target: "REQ-010/S-2" })], [SORT], TARGET)).toEqual(NOTE);
     expect(retryNote([step("01", "red"), defect("02", "stuck", { diagnosis: null })], [retry("02", "Again, please.")], TARGET)).toEqual({ kind: "stuck", reason: "Again, please." });
@@ -56,7 +64,7 @@ describe("REQ-006/S-2 the reason of a retry reaches the developer", () => {
 
   it("REQ-006/S-2/AC-3 a defect that is open, or not the developer's, gives no reason of its own", () => {
     for (const other of [retry("01", "Too early."), retry("03", "Other stage.", { stage: "specs" }), retry("03", "Other story.", { target: "REQ-010/S-2" })]) expect(retryNote(STUCK, [other], TARGET), other.reason).toBeUndefined();
-    for (const kind of ["red_failed", "review_red_failed", "ruling_failed", "review_failed", "infrastructure"] as const) {
+    for (const kind of ["red_failed", "review_red_failed", "ruling_failed", "review_failed", "infrastructure", "branch_moved"] as const) {
       const later = [...STUCK, defect("04", kind)];
       expect(retryNote(later, [retry("05", "The network is back.")], TARGET), kind).toBeUndefined();
       expect(retryNote(later, [SORT, retry("05", "The network is back.")], TARGET), kind).toEqual(NOTE);

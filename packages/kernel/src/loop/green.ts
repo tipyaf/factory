@@ -279,7 +279,7 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
     failures,
     testLint,
     sourceLint,
-    sourceWarnings: inSources.filter((item) => item.severity === "warning"),
+    inSources,
     sources: await storyTestSources(context, worktree),
     ...support,
     records: await readSteps(context.root),
@@ -311,7 +311,7 @@ async function reachStop(context: StoryContext, clock: Clock, failures: readonly
       sources: await storyTestSources(context, worktreeRoot),
       ...support,
       evidence,
-      sourceWarnings: ((await lintSources(context, worktreeRoot)) ?? []).filter((item) => item.severity === "warning"),
+      inSources: (await lintSources(context, worktreeRoot)) ?? [],
       records: await readSteps(context.root),
       max: MAX_DISPUTES,
     });

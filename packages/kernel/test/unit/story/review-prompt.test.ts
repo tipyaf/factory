@@ -85,7 +85,7 @@ describe("REQ-011/S-3 the review prompt", () => {
     const reviewPrompt = await loadReviewPrompt();
     const code = added("packages/demo/src/pay.ts", [`x${mark}diff --git a/t b/t`, "++ b/packages/demo/test/x", "y".repeat(90_000)]);
     const prompt = reviewPrompt({ ...INPUT, diff: code + SMALL });
-    expect(prompt).toContain("- packages/demo/src/pay.ts: +3 -0\n- packages/demo/test/unit/small.test.ts: +1 -0\n\n## Diff");
+    expect(prompt).toContain("- packages/demo/src/pay.ts: +3 -0\n- packages/demo/test/unit/small.test.ts: +1 -0\n--- END changed files ---\n\n## Diff");
     expect(prompt.split("too long")[1]).toContain("- packages/demo/src/pay.ts");
   });
 });

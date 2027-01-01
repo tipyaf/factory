@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { storyKind, type StoryKind } from "../spec/story.ts";
 import { tail } from "./green.ts";
@@ -40,7 +41,7 @@ export interface PromptAnswer {
 
 /** The `## Answers to your questions` section; empty without answers. Pure. */
 export function answerSection(answers: readonly PromptAnswer[] | undefined, templates: PromptTemplates): string {
-  const items = (answers ?? []).map((item) => `\n\n### ${item.id}\n\n${quoteData(`question ${item.id}`, item.question)}\n\nAnswer: ${item.text.trim()}`).join("");
+  const items = (answers ?? []).map((item) => `\n\n### ${item.id}\n\n${quoteData(`question ${item.id}`, item.question)}\n\n${quoteData(`answer ${item.id}`, item.text)}`).join("");
   return render(templates, "answers", { answers: items });
 }
 
@@ -189,10 +190,10 @@ export function reviewPrompt(input: ReviewPromptInput): string {
     "story-text": input.storyText.trim(),
     rules: ruleSections(input.rules),
     facts: factSections(input.component, input.runners, input.templates),
-    files: shown.files,
+    files: quoteData("changed files", shown.files),
     fence: fenceFor(shown.diff),
     diff: shown.diff,
-    missing: waysToRead(shown.missing).map(({ way, paths }) => `For these, ${way}:\n${paths.map((path) => `- ${path}`).join("\n")}\n`).join("\n"),
+    missing: waysToRead(shown.missing).map(({ way, paths }) => `For these, ${way}:\n\n${quoteData("files to read", paths.map((path) => `- ${path}`).join("\n"))}\n`).join("\n"),
     problems: quoteData("problems", problemLines(input.problems).join("\n")),
   });
 }
@@ -391,11 +392,11 @@ const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?!\s)\p{Cc}/gu;
 /** Every line break that an agent may see as one. */
 export const LINE_BREAK = /\r\n|[\r\n\v\f\u0085\u2028\u2029]/;
 
-/** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
+/** Prefixes every line shaped like a BEGIN or END line, in colour too, so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
   return text
     .split(LINE_BREAK)
-    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line.replace(INVISIBLE, "")) ? `(quoted) ${line.trim()}` : line))
+    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(stripVTControlCharacters(line).replace(INVISIBLE, "")) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
 

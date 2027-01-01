@@ -3,7 +3,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { GateRecord } from "../state/records.ts";
 import { lineFamily, type Family } from "./notes-lines.ts";
-import { neutralise, quoteData, render, type PromptTemplates } from "./prompts.ts";
+import { quoteData, render, type PromptTemplates } from "./prompts.ts";
 import { answersOf } from "./question.ts";
 import type { StepRecord } from "./steps.ts";
 
@@ -221,6 +221,6 @@ export function specCorrectPrompt(input: SpecCorrectPromptInput): string {
     own: quoteData("own lines", input.own.map((line) => `- ${line}`).join("\n")),
     "security-refused": input.refused.includes("security") ? "yes" : "",
     "probe-refused": input.refused.includes("probe") ? "yes" : "",
-    answers: neutralise((input.answers ?? []).map((text) => `- ${text.trim()}`).join("\n")),
+    answers: quoteData("answers", (input.answers ?? []).map((text) => `- ${text.trim()}`).join("\n")),
   });
 }

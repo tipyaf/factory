@@ -116,22 +116,25 @@ export interface RetryNote {
 /** The steps after which the reason of an older retry has served. */
 const PROGRESS: readonly StepName[] = ["red", "review_red", "green", "review_fixed", "landed"];
 
-/** The defects whose retry says nothing to the developer: another agent's, and a machine that failed. */
-const NOT_THE_DEVELOPERS: readonly (DefectKind | undefined)[] = ["red_failed", "review_red_failed", "ruling_failed", "review_failed", "infrastructure"];
+/** The defects whose retry says nothing to the developer: another agent's, a machine that failed, a branch that a person moved. */
+const NOT_THE_DEVELOPERS: readonly (DefectKind | undefined)[] = ["red_failed", "review_red_failed", "ruling_failed", "review_failed", "infrastructure", "branch_moved"];
 
 /**
  * The retry that the next developer run follows: the latest defect of the target since its last progress that is the
- * developer's and that a `build` override cleared before any later defect. Pure.
+ * developer's and that a `build` override cleared before any later defect. A retry for a fault of a test, by its cause or
+ * by the diagnosis, has served once a ruling accepted the dispute and the test was corrected. Pure.
  */
 export function retryNote(steps: readonly StepRecord[], overrides: readonly OverrideRecord[], target: string): RetryNote | undefined {
   const own = steps.filter((record) => record.target === target);
   const defects = own.slice(own.findLastIndex((record) => PROGRESS.includes(record.step)) + 1).filter((record) => record.step === "defect");
+  const corrected = own.findLast((record) => record.step === "ruling" && record.verdict === "accepted");
   for (const [index, defect] of [...defects.entries()].reverse()) {
     if (defect.kind === undefined || NOT_THE_DEVELOPERS.includes(defect.kind)) continue;
     const next = defects[index + 1]?.at;
     const cleared = overrides.findLast((record) => record.target === target && record.stage === "build" && record.at >= defect.at && (next === undefined || record.at < next));
     if (cleared === undefined) continue;
     const { cause, reason } = cleared;
+    if (corrected !== undefined && own.indexOf(corrected) > own.indexOf(defect) && [cause, defect.diagnosis?.cause].includes("test")) return undefined;
     return { kind: defect.kind, reason, ...(cause === undefined ? {} : { cause }), ...(defect.diagnosis ? { diagnosis: defect.diagnosis } : {}) };
   }
   return undefined;
