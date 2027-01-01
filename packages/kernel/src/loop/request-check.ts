@@ -301,7 +301,10 @@ export async function checkRequest(root: string, request: string, clock: () => s
   }
 }
 
-/** `checkRequest` once it has the turn, which it frees after the last check, before the acceptance gate. */
+/**
+ * `checkRequest` once it has the turn, which it frees after the last check, before the acceptance gate. A check of the
+ * same request that waited makes its worktree at the same path: this one removes its own before it frees the turn.
+ */
 async function checkWithTurn(root: string, request: string, stories: readonly string[], turn: MachineTurn | undefined, clock: () => string): Promise<RequestCheckOutcome> {
   const { config, branch, head } = await integrationTip(root, request);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, request);
@@ -309,6 +312,13 @@ async function checkWithTurn(root: string, request: string, stories: readonly st
   await rm(worktree, { recursive: true, force: true });
   await git(["worktree", "prune"], root);
   await gitOk(["worktree", "add", "--quiet", "--detach", worktree, head === "" ? branch : head], root);
+  let removed = false;
+  const removeWorktree = async () => {
+    if (removed) return;
+    removed = true;
+    await removeCommandTempDir(join(worktree, ".vitest"));
+    await git(["worktree", "remove", "--force", worktree], root);
+  };
   try {
     const installs = await installChecks(root, worktree, config);
     if (installs.length === 0) await linkDependencies(root, worktree);
@@ -316,6 +326,7 @@ async function checkWithTurn(root: string, request: string, stories: readonly st
     const changed = (await gitOk(["diff", "--name-only", "-z", `${config.mainBranch}...${branch}`], root)).split("\0").filter((path) => path !== "");
     if (installs.some((check) => !check.ok)) {
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: [] });
+      await removeWorktree();
       await turn?.release();
       await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution, platform: process.platform }));
       const acceptance = await acceptanceGate(root, request, installs, false, config.level, clock);
@@ -332,6 +343,7 @@ async function checkWithTurn(root: string, request: string, stories: readonly st
         ...(await profileCommandChecks(root, worktree, config, changed)),
         coverage,
       ];
+      await removeWorktree();
       await turn?.release();
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: runners.failed });
       await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks, attribution, platform: process.platform }));
@@ -339,9 +351,8 @@ async function checkWithTurn(root: string, request: string, stories: readonly st
       return { ok: true, run: { head, checks, attribution, acceptance, state: await commitRecords(root, request, head, checks) } };
     } finally {
       await removeCommandTempDir(scratch);
-      await removeCommandTempDir(join(worktree, ".vitest"));
     }
   } finally {
-    await git(["worktree", "remove", "--force", worktree], root);
+    await removeWorktree();
   }
 }
