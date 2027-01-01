@@ -5,11 +5,17 @@ import type { Problem } from "../spec/read.ts";
 export const EQUIVALENT_FILE = ".factory/mutation/equivalent.yaml";
 
 const MIN_REASON = 10;
+const LINE_REFUSED =
+  "`line` is not read: remove it, and when the text is on several lines of its file, write `rank` (its place among them, from 1) and `twins` (their number)";
+const TWINS_INVALID = "`rank` and `twins` go together: `twins` is an integer from 2, `rank` an integer from 1 to `twins`";
 
 export interface Equivalent {
   readonly file: string;
-  readonly line?: number | undefined;
+  /** The line where the mutant starts, trimmed. */
   readonly text: string;
+  /** When several lines of the file have this text: the place of the mutant's line among them, from 1, and their number. */
+  readonly rank?: number | undefined;
+  readonly twins?: number | undefined;
   readonly mutator: string;
   readonly replacement: string;
   readonly reason: string;
@@ -50,13 +56,17 @@ function isComplete(value: unknown): value is Equivalent {
   return (
     isRecord(value) &&
     typeof value["file"] === "string" &&
-    (value["line"] === undefined || (typeof value["line"] === "number" && Number.isInteger(value["line"]))) &&
     typeof value["text"] === "string" &&
     value["text"].length > 0 &&
     typeof value["mutator"] === "string" &&
     typeof value["replacement"] === "string" &&
     typeof value["reason"] === "string"
   );
+}
+
+function twinsAreValid({ rank, twins }: Equivalent): boolean {
+  if (rank === undefined && twins === undefined) return true;
+  return Number.isInteger(rank) && Number.isInteger(twins) && Number(twins) >= 2 && Number(rank) >= 1 && Number(rank) <= Number(twins);
 }
 
 /** Reads the text of the equivalent mutants file. Pure. */
@@ -84,6 +94,10 @@ export function readEquivalents(text: string): { entries: Equivalent[]; problems
     const value = values[index];
     if (!isComplete(value)) {
       problems.push(problem("EQUIVALENT_INVALID", "an entry needs file, text, mutator, replacement and reason", line));
+    } else if ("line" in value) {
+      problems.push(problem("EQUIVALENT_INVALID", LINE_REFUSED, line));
+    } else if (!twinsAreValid(value)) {
+      problems.push(problem("EQUIVALENT_INVALID", TWINS_INVALID, line));
     } else if (value.reason.trim().length < MIN_REASON) {
       problems.push(problem("EQUIVALENT_NO_REASON", `the reason must have at least ${String(MIN_REASON)} characters`, line));
     } else {
@@ -97,18 +111,16 @@ interface Survivor {
   readonly mutator: string;
   readonly replacement: string;
   readonly line: number;
-  readonly lineText: string;
   taken: boolean;
 }
 
-function survivorsOf(content: MutationReport["files"][string], lines: readonly string[]): Survivor[] {
+function survivorsOf(content: MutationReport["files"][string]): Survivor[] {
   return content.mutants
     .filter((mutant) => mutant.status === "Survived" || mutant.status === "NoCoverage")
     .map((mutant) => ({
       mutator: mutant.mutatorName,
       replacement: mutant.replacement ?? "",
       line: mutant.location.start.line,
-      lineText: (lines[mutant.location.start.line - 1] ?? "").trim(),
       taken: false,
     }));
 }
@@ -125,42 +137,39 @@ export function scoreMutants(report: MutationReport, equivalents: readonly Equiv
   const problems: Problem[] = [];
   for (const entry of equivalents) {
     const content = report.files[entry.file];
-    const stale = (): void => {
-      problems.push({
-        ...problem("EQUIVALENT_STALE", `no surviving mutant matches ${entry.mutator} on "${entry.text}"`, entry.line ?? 1),
-        path: entry.file,
-      });
+    const refuse = (code: string, message: string): void => {
+      problems.push({ ...problem(code, message, 1), path: entry.file });
     };
+    const noMatch = `no surviving mutant matches ${entry.mutator} on "${entry.text}"`;
     if (content?.source === undefined) {
-      stale();
+      refuse("EQUIVALENT_STALE", noMatch);
       continue;
     }
     let lines = lineCache.get(entry.file);
     let survivors = survivorCache.get(entry.file);
     if (lines === undefined || survivors === undefined) {
       lines = content.source.split(/\r?\n/);
-      survivors = survivorsOf(content, lines);
+      survivors = survivorsOf(content);
       lineCache.set(entry.file, lines);
       survivorCache.set(entry.file, survivors);
     }
-    const occurrences = lines.filter((line) => line.trim() === entry.text).length;
-    if (occurrences > 1 && entry.line === undefined) {
-      problems.push({
-        ...problem("EQUIVALENT_AMBIGUOUS", `"${entry.text}" appears ${String(occurrences)} times in ${entry.file}: add the line of the mutant to exempt`, 1),
-        path: entry.file,
-      });
+    const places = lines.flatMap((line, index) => (line.trim() === entry.text ? [index + 1] : []));
+    const count = String(places.length);
+    if (entry.twins === undefined && places.length > 1) {
+      refuse("EQUIVALENT_AMBIGUOUS", `"${entry.text}" appears ${count} times in ${entry.file}: add \`rank\` (the place of the mutant's line among them, from 1) and \`twins: ${count}\``);
       continue;
     }
-    const found = survivors.find(
-      (m) =>
-        !m.taken &&
-        m.mutator === entry.mutator &&
-        m.replacement === entry.replacement &&
-        m.lineText === entry.text &&
-        (occurrences <= 1 || m.line === entry.line),
-    );
+    // Another number of twins: the rank may name another line, so the entry exempts nothing until someone reads it again.
+    // No line left: the text changed, and the message is the one of an entry that matches nothing.
+    if (entry.twins !== undefined && places.length > 0 && places.length !== entry.twins) {
+      const advice = places.length === 1 ? "if this line is the mutant's, remove `rank` and `twins`" : "find the mutant's line again, then correct `rank` and `twins`";
+      refuse("EQUIVALENT_STALE", `"${entry.text}" appears ${count} times in ${entry.file}, not ${String(entry.twins)}: ${advice}`);
+      continue;
+    }
+    const place = places[(entry.rank ?? 1) - 1];
+    const found = survivors.find((m) => !m.taken && m.line === place && m.mutator === entry.mutator && m.replacement === entry.replacement);
     if (found === undefined) {
-      stale();
+      refuse("EQUIVALENT_STALE", noMatch);
       continue;
     }
     found.taken = true;
