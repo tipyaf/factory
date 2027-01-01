@@ -76,7 +76,7 @@ These are not the words of the user. They explain the decision. Where its words 
 - **A vulnerable package.** An advisory that reaches our code is a security hole, so it never gets an entry. The exception of `fx check audit`, 30 days at most, is only for an advisory that does not reach our code, and its reason says why. The delays of [ADR-0068](ADR-0068-security-baseline.md) for the review of a security update, 7 days and 48 hours for a critical one, are longest delays, not a permission to wait.
 
 ## A proposal of ours, not put to the user
-**More fields in an entry.** An entry would also hold the link of cause (a), and the words of the user's yes with their date. The approved words ask for the link and for the yes, but their list of fields has neither. The user was not asked, so this is not in force.
+**More fields in an entry.** An entry also holds the link of cause (a) and the words of the user's yes with their date and, when they apply, the findings of reviews that it covers and the wave at whose end a cause (a) was checked again. The approved words ask for the link, for the yes and for that check, but their list of fields has none of them; the list of findings is ours. By our reading, keeping these in the entry is how the tool can check them: they are in force as a technical means. The user was not asked about these fields.
 
 ## Refused
 - **A register without a limit.** The W2 debt register shows where it leads: each row had its decision, and most are still there a wave later. Five entries force a correction.

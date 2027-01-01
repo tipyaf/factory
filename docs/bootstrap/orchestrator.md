@@ -67,7 +67,7 @@ What installs, builds or checks the factory is in this repository, with its test
 Work is tracked by a request, a row of the [waves plan](03-waves.md), or a need or proposal in [04-user-needs.md](04-user-needs.md): never by a GitHub issue.
 
 ## 11. No legacy
-[ADR-0079](../decisions/ADR-0079-no-legacy.md) has the whole rule: what legacy is, the four conditions of the last resort, and the entry. It also holds the answers of the user of 2026-12-31, and a proposal of ours that is not in force: the orchestrator does not act on it. The rule holds for the factory and for the applications that it builds. For the orchestrator:
+[ADR-0079](../decisions/ADR-0079-no-legacy.md) has the whole rule: what legacy is, the four conditions of the last resort, and the entry. It also holds the answers of the user of 2026-12-31, and a proposal of ours, more fields of an entry (the link of cause (a), the words of the yes with their date, and two optional ones), which is in force as a technical means, by our reading. The rule holds for the factory and for the applications that it builds. For the orchestrator:
 - No pull request merges with a high or a medium defect of that pull request left open, unless it has an entry (last resort), also when its correction is ready in another pull request: "Non, jamais" (no, never; user, 2026-12-31). The orchestrator accepts no high or medium finding (section 6), and an entry needs the yes of the user.
 - When work moves to another pull request, the orchestrator brings the high and medium findings that the first one left open: the journal of the review belongs to one pull request, so no tool does it. After a review made by hand, they check its report the same way before the merge.
 - Lack of time, cost, the number of review rounds, difficulty, "out of scope", "it was there before" and "it is small" are never reasons to leave a defect.
@@ -76,7 +76,7 @@ Work is tracked by a request, a row of the [waves plan](03-waves.md), or a need 
 - A limit that a threat model states, or a risk, is a choice and not a defect only when the user validated it by name (for a limit, this is our reading).
 - A finding that goes to the user because no review round is left (section 6) comes with these ways; an entry then goes in with one more round, and to let it pass with nothing is not one of them.
 - The release of an application is refused with an entry of cause (b) whose lot is closed, or with an entry of cause (c). There is no exception, in an emergency either: "On ne livre rien de cassé" (we deliver nothing broken; user, 2026-12-31). From W5 on, a hole that the penetration test of the application confirms also stops its release, and the owner cannot accept it.
-- At the end of a wave: no known defect without its correction or an entry, no entry of cause (b) whose lot is closed, none of cause (c), and each entry of cause (a) checked again, with a later lot when its own belongs to this wave.
+- At the end of a wave: no known defect without its correction or an entry, no entry of cause (b) whose lot is closed, none of cause (c), and each entry of cause (a) checked again, with a later lot when its own belongs to this wave (the later lot is our reading).
 - Until lot 3.31 no script checks any of this: before each merge, the orchestrator reads the open findings and the "known limit", "follow-up" and "later" of the pull request; before it starts a lot, it checks that no small defect is left open without an entry, those written down before 2026-12-31 aside.
 
 ## Traps
