@@ -762,7 +762,7 @@ Within one `fx story run`, what has just run on the same content does not run ag
 
 A kill between a commit of the story loop and its record does not make the next run pay the same agent again. `fx story run`, and so `fx request run`, first reads the commits of the story branch (REQ-074/S-1). No agent runs for this.
 
-- **A landing cut after its merge** is finished: the `landed` record, the state commit, the removal of the worktree.
+- **A landing cut after its merge** is finished: the `landed` record, the state commit, the removal of the worktree. A file that you changed or added in that worktree is kept: see [the copy of discarded files](#the-copy-of-discarded-files).
 - **A missing `red`, `green`, `ruling` or `review_red` record** is written from the commit that the kernel made (see below for the proof). The output line is `adopted <step> from <commit>`, followed by `; ` and each test that the record of an adopted `green` names as skipped; with `--json`, `fx story run` prints `{ step: "adopted", target, record, commit }` and `fx request run` puts `{ name: "adopted", record, commit }` in `stories[].entries`, each with `skipped`, the list of these tests, when there is one. A `review_red` commit is adopted only if its proofs and checks still pass.
 - **What proves a commit of the kernel** (REQ-078/S-4): before each `test(<T>): red`, `feat(<T>): green`, `test(<T>): review` and `test(<T>): dispute n` commit, the kernel appends a `committing` step to `.factory/state/steps.jsonl`, which a sandboxed agent cannot write. It holds the step the commit will prove, the parent and the tree of the commit, and the facts of the record (`story`, `n`, `changedTests`, `supportChanged`; `skipped` for a green commit). A commit is the kernel's only when such a record matches it, and the facts come from that record. The `Fx-Record` line of the message is still written and read, but proves nothing.
 - **A red or a ruling with no `committing` record** is not adopted: `STORY_BRANCH_MOVED` and a `branch_moved` defect. So is any `test(<T>): red` commit with no `red` record and no `Fx-Record` line. Take the commit off the story branch, then run `fx story retry`, or restart the story.
@@ -775,6 +775,22 @@ A kill between a commit of the story loop and its record does not make the next 
 - **`GREEN_MISSING`**: `fx story land` refuses a story with no `green` record (a test-only story has none). Run `fx story run`.
 
 A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an open `branch_moved` or `test_tampering` defect even when the integration branch did not move, and the messages of these two defects name both ways out. To drop the attempt, run `fx story restart <REQ-nnn/S-n> --reason "<text>" --cause <cause>`: the old tip of the story branch stays in a backup tag, and the next `fx story run` starts again at the integration tip. To keep a commit, put it on the integration branch first, then run that command. A commit made on a detached `HEAD` of the worktree is kept in a second tag, `backup/<REQ>-<S>-<7>-head`, which the command prints after the first one (`head_tag` with `--json`). A restart refuses uncommitted and untracked files (`STORY_UNCOMMITTED`): keep what you need, then run `git reset --hard` and `git clean -fd` in the worktree of the story. It refuses what `git status` shows: an ignored file, or an edit of a file marked `assume-unchanged` or `skip-worktree`, does not stop it and goes with the worktree. It first takes the lock of the list of worktrees, then reads the worktree and the branch: a commit made while it waited goes into the backup tag, and a file left uncommitted or untracked stops it. A lock that stays held for 60 seconds fails the command (`RESTART_GIT_FAILED`), and nothing is recorded or removed. The scheduler never runs `fx story restart`.
+
+### The copy of discarded files
+
+A step of a story starts from the last commit, so it throws away the changed files of the story worktree: what an interrupted run left, or what you changed there by hand. A landing does the same when it removes the worktree. Before anything is thrown away, the files are committed on a local ref, `refs/fx/discarded/<REQ-nnn-S-n>/<time>-<commit>`. The step prints the ref on stderr and its `discard` record names it in `kept`; a landing prints it on its own line and writes no record.
+
+| To | Run |
+|---|---|
+| list the copies | `git for-each-ref refs/fx/discarded/` |
+| see the files of a copy | `git show --stat <ref>` |
+| get a file back | `git restore --source=<ref> -- <path>` |
+| delete a copy | `git update-ref -d <ref>` |
+
+- The five latest copies of each story stay; a new one deletes the oldest.
+- When the copy cannot be made (`WORKTREE_NOT_COPIED`, for example a file that cannot be read), nothing is thrown away and the command stops. Correct the cause, then run it again.
+- **Not copied**: an ignored file that is not staged, a staged text when the file has another one, a changed file marked `assume-unchanged`, and what is left of a worktree whose removal was cut after its `.git` was gone.
+- The copies stay on this machine: no command of `fx` pushes them, nor does a push of branches or tags. `git push --mirror` would. `fx clean checkout` keeps a checkout that holds one, and names the ref.
 
 ### The paths of the commits
 

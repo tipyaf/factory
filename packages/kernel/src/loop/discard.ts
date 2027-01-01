@@ -58,7 +58,7 @@ async function copyWorktree(context: StoryContext, at: string): Promise<Copy> {
   } catch (error) {
     await remove();
     const why = error instanceof Error ? error.message : String(error);
-    throw new Error(`WORKTREE_NOT_COPIED: the changed files of ${worktree} cannot be copied, so nothing was thrown away: ${why}`);
+    throw new Error(`WORKTREE_NOT_COPIED: the changed files of ${worktree} cannot be copied, so nothing was thrown away: ${why}`, { cause: error });
   }
 }
 
