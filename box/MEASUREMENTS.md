@@ -7,7 +7,7 @@ Measured 2026-12-15 and 2026-12-16 on one Mac: Apple M3 Pro, 12 cores (6 perform
 | Question | Answer |
 |---|---|
 | A1 How many builds in parallel? | **3** for unit and gate steps (CPU is the limit, not RAM). Integration x3 is CPU bound too (x2.9 of one run): do not go past 3. |
-| A1 Box size | **6 CPU, 8 GB** is enough (3 parallel builds use about 5 GB); 10 GB is comfortable. Recipe default changed from 4 CPU to 6 CPU. 8 GB kept (owner question Q5 of the local-inference study). |
+| A1 Box size | **6 CPU, 8 GB** is enough (3 parallel builds use about 5 GB); 10 GB is comfortable. Recipe default changed from 4 CPU to 6 CPU. 8 GB kept (owner question Q5 of the local-inference study). 10 GB since recipe 8 (2027-01-01): two container runs of 4608 MB, the defaults, do not fit in 8 GB. |
 | A2 Mac host against box | Mac host runs the whole suite (all 160 integration files pass) in about 6.5 min; the hosted macOS job takes 22 to 39 min plus queue. Lint, typecheck, unit and mutation dry run are about as fast on the Mac as in the box. |
 | A3 Integration cost | Wall is bounded by one 55 s test file, not by worker count. Keep default workers. Re-measure after R-A. |
 | A4 Declared checks | Draft in `box/checks.draft.yaml` (not wired). Against the macOS job it saved about 35 to 52 min per PR (hosted 37 to 54 min, box 2 min); after R-A, about 25 to 46 min (box 8 to 12 min, estimate). Since #135 a pull request runs the hosted Linux job instead, so that baseline no longer applies per PR. |
@@ -31,7 +31,7 @@ Wall time is the same for every clone of a run. Peak CPU 100 % of all cores in e
 - Integration numbers are for the **failing set**: 115 of 160 files fail fast on Linux until R-A (see `docs/analyses/factory-box-spike.md`), so the real Linux cost is higher.
 - Idle VM: 363 MB used of 9.9 GB.
 - Memory budget for the host (18 GB, see `docs/bootstrap/06-local-inference-study.md` when merged): the box at 8 GB leaves about 10 GB for macOS, Claude Desktop and a local model. Peak use of the box with 3 parallel builds is about 5 GB of its 8 GB, so 8 GB holds if the runner never starts more than 3 builds (the "memory guard" of owner question Q5 is then a cap of 3 concurrent builds, not a memory monitor). With only 1 build at a time, 4 GB would be enough (about 1.3 GB per build).
-- Recommendation: **6 CPU / 8 GB** default (`box/lima/factory.yaml`, install guide, README and ADR sizing updated). A user who also runs a local model can lower it to 4 CPU / 6 GB and limit to 2 builds. A 6 CPU / 8 GB VM itself was not measured; memory use does not depend on CPU count, CPU data comes from the 6 CPU / 10 GB run.
+- Recommendation: **6 CPU / 8 GB** default (`box/lima/factory.yaml`, install guide, README and ADR sizing updated). A user who also runs a local model can lower it to 4 CPU / 6 GB and limit to 2 builds. A 6 CPU / 8 GB VM itself was not measured; memory use does not depend on CPU count, CPU data comes from the 6 CPU / 10 GB run. The default is 10 GB since recipe 8 (2027-01-01): two container runs of 4608 MB, the defaults, do not fit in 8 GB.
 
 ## A2. The same steps on the Mac host (no VM)
 

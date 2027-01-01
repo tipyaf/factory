@@ -4,6 +4,7 @@ set -euo pipefail
 name="${FACTORY_BOX_NAME:-factory}"
 limactl shell "$name" bash -s <<'INNER'
 echo "recipe version : $(cat /var/lib/factory-box/recipe-version 2>/dev/null || echo none)"
+echo "recipe started : $(cat /var/lib/factory-box/recipe-version.started 2>/dev/null || echo none)"
 echo "firewall       : $(systemctl is-active factory-box-firewall 2>/dev/null)"
 echo "node           : $(node --version 2>/dev/null)"
 echo "claude code    : $(claude --version 2>/dev/null)"

@@ -98,6 +98,11 @@ mkdir -p "$STATE" "$CONF"
 # then leaves none and `fx box status` says the box is behind (`limactl start` exits 0 even when this script fails). The old
 # one is kept beside it for the steps that compare with the previous version.
 if [ -f "$STATE/recipe-version" ]; then mv -f "$STATE/recipe-version" "$STATE/recipe-version.previous"; fi
+# The version that starts now, kept when this provision fails: `fx box` then still refuses to put an older recipe on a box that
+# a newer one has begun to change. Written whole or not at all, and before the first change of the machine.
+printf '%s\n' "$RECIPE_VERSION" > "$STATE/.recipe-version.started.new"
+sync "$STATE/.recipe-version.started.new" # else a power cut after the rename could leave an empty record
+mv -f "$STATE/.recipe-version.started.new" "$STATE/recipe-version.started"
 SECRETS="$CONF/secrets"
 INBOX="$STATE/inbox"
 INBOX_KEY_DIR="$CONF/inbox-key"

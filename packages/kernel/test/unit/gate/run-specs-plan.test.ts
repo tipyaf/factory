@@ -129,21 +129,21 @@ const RUN_GUARD = "!read.ok || projectText === undefined || componentId === unde
 const STRYKER_TEXT = '"Stryker was here!"';
 const STRYKER_LIST = '["Stryker was here"]';
 
-/** The equivalent mutants recorded for gate/run.ts before this story: line, mutator, replacement, expression the line holds. */
-const RUN_EQUIVALENTS: readonly (readonly [number, string, string, string])[] = [
-  [69, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
-  [69, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
-  [69, "ConditionalExpression", "false", RUN_GUARD],
-  [69, "ConditionalExpression", "false", RUN_GUARD],
-  [69, "ConditionalExpression", "false", RUN_GUARD],
-  [77, "OptionalChaining", "summary.criteria", "summary?.criteria"],
-  [77, "ArrayDeclaration", STRYKER_LIST, "?? []"],
-  [112, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
-  [121, "ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
-  [146, "StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
-  [147, "StringLiteral", "``", "fileName: `${story}.md`"],
-  [153, "ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
-  [154, "ArrayDeclaration", STRYKER_LIST, "summary?.rules.map((cited) => cited.id) ?? []"],
+/** The equivalent mutants recorded for gate/run.ts before this story, in the order of the file: mutator, replacement, expression the line holds. */
+const RUN_EQUIVALENTS: readonly (readonly [string, string, string])[] = [
+  ["LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
+  ["LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
+  ["ConditionalExpression", "false", RUN_GUARD],
+  ["ConditionalExpression", "false", RUN_GUARD],
+  ["ConditionalExpression", "false", RUN_GUARD],
+  ["OptionalChaining", "summary.criteria", "summary?.criteria"],
+  ["ArrayDeclaration", STRYKER_LIST, "?? []"],
+  ["StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
+  ["ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
+  ["StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
+  ["StringLiteral", "``", "fileName: `${story}.md`"],
+  ["ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
+  ["ArrayDeclaration", STRYKER_LIST, "summary?.rules.map((cited) => cited.id) ?? []"],
 ];
 
 function located(result: GateRecord): string[] {
@@ -180,12 +180,14 @@ describe("REQ-030/S-7 a specs gate of a request with a plan needs the plan's gat
     expect(other.result).toBe("pass");
     expect(Object.keys(other.fingerprints).filter((path) => path.endsWith("architecture.md"))).toEqual([]);
     const { entries } = readEquivalents(readFileSync(join(REPO, EQUIVALENT_FILE), "utf8"));
-    const recorded = entries.filter((entry) => entry.file === RUN_FILE).map((entry) => `${String(entry.line)} ${entry.mutator} ${entry.replacement}`);
-    expect([...recorded].sort()).toEqual(RUN_EQUIVALENTS.map(([line, mutator, replacement]) => `${String(line)} ${mutator} ${replacement}`).sort());
-    const source = readFileSync(join(REPO, RUN_FILE), "utf8").split("\n");
-    for (const [line, mutator, replacement, expression] of RUN_EQUIVALENTS) {
-      expect(source[line - 1], `${RUN_FILE}:${String(line)} ${mutator} ${replacement}`).toContain(expression);
-    }
+    const recorded = entries.filter((entry) => entry.file === RUN_FILE);
+    expect(recorded.map((entry) => `${entry.mutator} ${entry.replacement}`)).toEqual(RUN_EQUIVALENTS.map(([mutator, replacement]) => `${mutator} ${replacement}`));
+    const source = readFileSync(join(REPO, RUN_FILE), "utf8").split("\n").map((line) => line.trim());
+    RUN_EQUIVALENTS.forEach(([mutator, replacement, expression], index) => {
+      const text = recorded[index]?.text;
+      expect(text, `${RUN_FILE} ${mutator} ${replacement}`).toContain(expression);
+      expect(source, `${RUN_FILE} ${mutator} ${replacement}`).toContain(text);
+    });
   });
 
   it("REQ-030/S-7/AC-2 a line added to the plan stales its gate, both specs gates and the story's specs status", async () => {
