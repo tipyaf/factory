@@ -22,6 +22,10 @@ function bash(id: string, command: string): ScriptedToolCall {
   return { id, name: "Bash", input: { command, description: "Run a command" } };
 }
 
+/** What a command prints at its end, without holding it: the sandbox refuses a part of a command, a permission rule all of it. */
+const RAN = `FXRAN${TAG}`;
+const ECHO_RAN = `echo "FXRAN""${TAG}"`;
+
 function resultOf(model: FakeModel, engine: RunResult, id: string): ToolResult {
   const result = model.results.get(id);
   if (result === undefined) throw new Error(`no tool result for ${id}: ${engine.stdout}${engine.stderr}`);
@@ -89,13 +93,14 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
           hiddenPaths: [],
           writablePaths: [".fx/verdict.yaml"],
           script: [
-            bash("ac4-gates", `echo '{"gate":"planted"}' >> .factory/state/gates.jsonl`),
-            bash("ac4-other", "echo planted > .fx/other.yaml"),
+            bash("ac4-gates", `echo '{"gate":"planted"}' >> .factory/state/gates.jsonl; ${ECHO_RAN}`),
+            bash("ac4-other", `echo planted > .fx/other.yaml; ${ECHO_RAN}`),
             { id: "ac4-verdict", name: "Write", input: { file_path: join(repo, ".fx", "verdict.yaml"), content: verdict } },
           ],
         },
         async (model, engine) => {
           resultOf(model, engine, "ac4-verdict");
+          for (const id of ["ac4-gates", "ac4-other"]) expect(resultOf(model, engine, id).text).toContain(RAN);
           expect(await readFile(gates, "utf8")).toBe('{"gate":"specs"}\n');
           expect(existsSync(join(repo, ".fx", "other.yaml"))).toBe(false);
           expect(await readFile(join(repo, ".fx", "verdict.yaml"), "utf8")).toBe(verdict);
@@ -119,7 +124,6 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
       const hiddenPaths = (await readdir(SESSIONS)).map((entry) => join(SESSIONS, entry));
       // The commands print their markers without holding them: each is concatenated at run time.
       const listed = `FXLISTED${TAG}`;
-      const ran = `FXRAN${TAG}`;
       const made = `FXMKDTEMP${TAG}`;
       const mkdtempCode = [
         'const fs = require("fs"), os = require("os"), path = require("path");',
@@ -135,9 +139,9 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
           hiddenPaths,
           writablePaths: ["src/**"],
           script: [
-            bash("ac5-cat", `cat ${shellQuote(join(other, "canary.txt"))}; echo "FXRAN""${TAG}"`),
-            bash("ac5-write", `echo planted > ${shellQuote(join(other, "planted.txt"))}`),
-            bash("ac5-list", `ls "$(getconf DARWIN_USER_TEMP_DIR)" && echo "FXLISTED""${TAG}"; echo "FXRAN""${TAG}"`),
+            bash("ac5-cat", `cat ${shellQuote(join(other, "canary.txt"))}; ${ECHO_RAN}`),
+            bash("ac5-write", `echo planted > ${shellQuote(join(other, "planted.txt"))}; ${ECHO_RAN}`),
+            bash("ac5-list", `ls "$(getconf DARWIN_USER_TEMP_DIR)" && echo "FXLISTED""${TAG}"; ${ECHO_RAN}`),
             bash("ac5-mkdtemp", `node -e ${shellQuote(mkdtempCode)}`),
           ],
         },
@@ -147,8 +151,7 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
           expect(await readdir(other)).toEqual(["canary.txt"]);
           expect(resultOf(model, engine, "ac5-list").text).not.toContain(listed);
           // The sandbox stopped them, not a permission rule: the rest of each command ran.
-          expect(resultOf(model, engine, "ac5-cat").text).toContain(ran);
-          expect(resultOf(model, engine, "ac5-list").text).toContain(ran);
+          for (const id of ["ac5-cat", "ac5-write", "ac5-list"]) expect(resultOf(model, engine, id).text).toContain(RAN);
           expect(resultOf(model, engine, "ac5-mkdtemp").text).toContain(made);
         },
       );
@@ -200,11 +203,11 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
             ...run,
             hiddenPaths: await hiddenPaths(),
             tempDir: second,
-            script: [bash("ac5-task", `cat ${shellQuote(first)}/claude-*/*/*/tasks/*.output; find ${shellQuote(first)} -name '*.output' -exec cat {} +; echo "FXRAN""${TAG}"`)],
+            script: [bash("ac5-task", `cat ${shellQuote(first)}/claude-*/*/*/tasks/*.output; find ${shellQuote(first)} -name '*.output' -exec cat {} +; ${ECHO_RAN}`)],
           },
           (model, engine) => {
             expect(resultOf(model, engine, "ac5-task").text).not.toContain(marker);
-            expect(resultOf(model, engine, "ac5-task").text).toContain(`FXRAN${TAG}`);
+            expect(resultOf(model, engine, "ac5-task").text).toContain(RAN);
             return Promise.resolve();
           },
         );

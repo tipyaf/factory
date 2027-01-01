@@ -1,8 +1,9 @@
-import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import type { BigIntStats } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { fingerprintText } from "../gate/fingerprint.ts";
 import { git, gitFailure, gitOk } from "../git/git.ts";
-import { foldedName } from "../story/steps.ts";
+import { foldedName, foldersOf } from "../story/steps.ts";
 import { entriesInside } from "./inside.ts";
 
 /** The entries git lists, each ended by a NUL: a name may start or end with a space. */
@@ -26,22 +27,72 @@ export async function changedFiles(worktree: string, options: { readonly renames
 }
 
 /**
- * Those of `paths` that are a tracked file under another spelling. On macOS git composes the letters of a name that it
- * reads from the disk: it shows a tracked file whose name has a decomposed letter as a new one. The disk decides: where the
- * two spellings are two files, neither is the other. A file with hard links is never one of them, since two names can be
- * one file there. So nothing may be lost for a name that is missing here. `env` can name another index.
+ * Those of `paths` at which nothing stands in the worktree itself: what a link on the way leads to has another place. A folder
+ * counts as standing there: that of a submodule, but also one whose name differs by letter case only, on a disk that ignores it.
  */
-export async function trackedOtherwise(worktree: string, paths: readonly string[], env: Readonly<Record<string, string>> = {}): Promise<Set<string>> {
-  if (paths.length === 0) return new Set();
-  const tracked = await listed(["ls-files", "--cached", "-z"], worktree, env);
+export async function absentFrom(worktree: string, paths: readonly string[]): Promise<string[]> {
+  const isThere = async (path: string): Promise<boolean> => {
+    for (const folder of foldersOf(path)) if (!(await lstat(join(worktree, folder)).then((info) => info.isDirectory(), () => false))) return false;
+    return lstat(join(worktree, path)).then(() => true, () => false);
+  };
+  const absent: string[] = [];
+  for (const path of paths) if (!(await isThere(path))) absent.push(path);
+  return absent;
+}
+
+/** Two paths of one file: `other` is a name git tracks, `path` one that it read from the disk. */
+type SameFile = (path: string, other: string) => Promise<boolean>;
+
+function sameFileIn(worktree: string): SameFile {
+  const links = new Map<string, Promise<boolean>>();
+  const statOf = (path: string): Promise<BigIntStats | undefined> => lstat(join(worktree, path), { bigint: true }).catch(() => undefined);
+  const isLink = (folder: string): Promise<boolean> => {
+    const known = links.get(folder) ?? statOf(folder).then((info) => info?.isSymbolicLink() === true);
+    links.set(folder, known);
+    return known;
+  };
+  const isOne = async (path: string, other: string): Promise<BigIntStats | undefined> => {
+    const [one, two] = await Promise.all([statOf(path), statOf(other)]);
+    return one !== undefined && one.ino === two?.ino && one.dev === two.dev ? one : undefined;
+  };
+  return async (path, other) => {
+    const info = await isOne(path, other);
+    if (info === undefined) return false;
+    // Through a link, a name that is gone leads to a file that has another place.
+    for (const folder of foldersOf(other)) if (await isLink(folder)) return false;
+    if (info.nlink === 1n) return true;
+    // Hard links: two names in one folder can be one file. They are one name when the folder has only one of that form.
+    if ((await isOne(dirname(path), dirname(other))) === undefined) return false;
+    // Names of one composed form are one name on every disk that takes two spellings for one: only then the case matters.
+    const form = path.normalize("NFC") === other.normalize("NFC") ? (entry: string): string => entry.normalize("NFC") : foldedName;
+    const name = form(basename(path));
+    return (await readdir(join(worktree, dirname(path)))).filter((entry) => form(entry) === name).length === 1;
+  };
+}
+
+/** The paths of an index, as text; `env` can name another index than that of the worktree. */
+export const trackedPaths = (worktree: string, env: Readonly<Record<string, string>> = {}): Promise<string[]> => listed(["ls-files", "--cached", "-z"], worktree, env);
+
+/**
+ * Those of `paths` that are a file of `tracked` under another spelling. On macOS git composes the letters of a name that it
+ * reads from the disk: it shows a tracked file whose name has a decomposed letter as a new one. The disk decides: where the
+ * two spellings are two files, neither is the other. A tracked file can be missing here, so this alone may not decide that one
+ * is deleted.
+ */
+export async function trackedOtherwise(worktree: string, paths: readonly string[], tracked: readonly string[]): Promise<Set<string>> {
   const names = new Set(tracked);
-  const spelled = new Map(tracked.map((path) => [foldedName(path), path]));
+  const spelled = new Map<string, string[]>();
+  for (const path of names) {
+    const name = foldedName(path);
+    const known = spelled.get(name);
+    if (known === undefined) spelled.set(name, [path]);
+    else known.push(path);
+  }
+  const sameFile = sameFileIn(worktree);
   const same = new Set<string>();
   for (const path of paths) {
-    const other = spelled.get(foldedName(path));
-    if (other === undefined || names.has(path)) continue;
-    const [one, two] = await Promise.all([path, other].map((name) => lstat(join(worktree, name), { bigint: true }).catch(() => undefined)));
-    if (one?.nlink === 1n && one.ino === two?.ino && one.dev === two.dev) same.add(path);
+    if (names.has(path)) continue;
+    for (const other of spelled.get(foldedName(path)) ?? []) if (await sameFile(path, other)) same.add(path);
   }
   return same;
 }

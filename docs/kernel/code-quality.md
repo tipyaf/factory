@@ -15,7 +15,7 @@ Copied code, unused code, import cycles, functions that are too complex or too l
 | Command | What it runs | Where |
 |---|---|---|
 | `node scripts/lint-changed.ts <file> ...` | ESLint on these files (on all when a setting is among them), then the copied code | in a story and in a request check, by rule CODE-001 of the profile |
-| `pnpm lint` | ESLint on all files, then the copied code | before a merge: a type changed in one file can make a line of another file wrong |
+| `pnpm lint` | ESLint on all files, in two workers (one process alone runs out of memory in the box), then the copied code | before a merge: a type changed in one file can make a line of another file wrong |
 | `pnpm unused` | Knip | in a request check, in the preflight, in CI and in the box. Not in a story: an export made for the next story is still unused there |
 
 `node scripts/gate-canaries.ts` proves that each kind of defect is still refused: it runs these commands, with the real settings, on a small project that holds the defect and on one that does not.
@@ -30,7 +30,7 @@ A finding that was corrected leaves an entry that matches nothing, and that is r
 
 | List | Command |
 |---|---|
-| `eslint-suppressions.json` | `pnpm exec eslint . --prune-suppressions` |
+| `eslint-suppressions.json` | `pnpm exec eslint . --concurrency 2 --prune-suppressions` |
 | `.knip-suppressions.json` | `pnpm exec knip --prune-suppressions` |
 | `.jscpd-baseline.json` | `node scripts/check-copies.ts --update` |
 

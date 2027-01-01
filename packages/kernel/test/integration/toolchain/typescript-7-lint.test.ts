@@ -13,7 +13,8 @@ async function installedTypescript(): Promise<string> {
 describe("REQ-042/S-1 lint on typescript 7", () => {
   it("REQ-042/S-1/AC-4 pnpm lint exits 0 with no warning on the installed pinned typescript", async () => {
     await withTempWorkspace(async (dir) => {
-      const result = await run("pnpm", ["lint"], dir);
+      // The default heap of Node in the box, lower than on a Mac: the lint must fit in it.
+      const result = await run("pnpm", ["lint"], dir, { NODE_OPTIONS: "--max-old-space-size=2144" });
       expect(result.stdout + result.stderr).not.toMatch(/\bwarning\b/);
       expect(result.code).toBe(0);
     });
