@@ -19,8 +19,10 @@ const SIGNS_BLOCK = /^platform_tests:\n(?: .*\n)+/m;
 // Built by a join, so that this file, which the copy holds too, does not hold the text.
 const HELD_BY_NO_FILE = ["text", "that", "no", "file", "holds"].join("-");
 
+/** Writes a file of the copy. It removes the old one first: the copy keeps the modes, and the tests of a story can be read-only. */
 async function put(root: string, path: string, text: string): Promise<void> {
   await mkdir(dirname(join(root, path)), { recursive: true });
+  await rm(join(root, path), { force: true });
   await writeFile(join(root, path), text);
 }
 
@@ -28,7 +30,7 @@ async function put(root: string, path: string, text: string): Promise<void> {
 async function replaceIn(root: string, path: string, pattern: RegExp, by: string): Promise<void> {
   const text = await readFile(join(root, path), "utf8");
   if (!pattern.test(text)) throw new Error(`${path} does not hold ${String(pattern)}`);
-  await writeFile(join(root, path), text.replace(pattern, by));
+  await put(root, path, text.replace(pattern, by));
 }
 
 interface Lists {
