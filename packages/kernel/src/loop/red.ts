@@ -20,14 +20,14 @@ import { commitRecorded } from "./committing.ts";
 import { checkIdentity } from "./check-identity.ts";
 import { forgetRed, keepRed, type KeptRed } from "./check-memo.ts";
 import { unchangedIdentity } from "../story/check-identity.ts";
-import { discardLeftovers } from "./discard.ts";
+import { discardInStep, discardLeftovers } from "./discard.ts";
 import { readTextInside } from "./inside.ts";
 import { runOnStoryBranch, testsRecord } from "./integrity.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, readStoryRun, runTestChecks, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { makeCommandTempDir, removeCommandTempDir, runSandboxed } from "./sandboxed.ts";
-import { changedFiles, discardChanges, filesUnder } from "./worktree.ts";
+import { changedFiles, filesUnder } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
 import { promptTemplates } from "./prompt-templates.ts";
@@ -208,7 +208,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   let output = "";
   let questionProblems: Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    if (attempt > 1) await discardChanges(worktree);
+    if (attempt > 1) await discardInStep(context, clock);
     const prompt = redPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, kind: context.kind, writableFiles, questionProblems, answers });
     let asked = await runTestAuthor(clock, prompt, attempt);
     if (!asked.ok) return asked;

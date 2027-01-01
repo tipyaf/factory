@@ -152,6 +152,13 @@ async function readAt(folder: Held, name: string): Promise<Entry> {
   }
 }
 
+function standsAt(folder: Held, name: string): Promise<boolean> {
+  return lstat(`${folder.self}/${name}`).then(() => true, (error: unknown) => {
+    if (codeOf(error) === "ENOENT") return false;
+    throw error;
+  });
+}
+
 async function removeAt(folder: Held, name: string): Promise<void> {
   const path = `${folder.self}/${name}`;
   const info = await lstat(path).catch((error: unknown) => {
@@ -314,6 +321,19 @@ export async function restoreInside(base: string, path: string, entry: Entry): P
   await within(base, path, "clear", async (folder, name) => {
     await replaceAt(folder, name, (made) => (entry.kind === "link" ? symlink(entry.target, `${folder.self}/${made}`) : createAt(folder, made, entry.bytes, entry.mode)));
   });
+}
+
+/** Moves what stands at `path` in `base` to `toPath` in `toBase`, where nothing may stand, without reading it; both are on one volume. False when nothing stands there. */
+export async function moveInside(base: string, path: string, toBase: string, toPath: string): Promise<boolean> {
+  const moved = await within(base, path, "look", async (folder, name) => {
+    if (!(await standsAt(folder, name))) return false;
+    await within(toBase, toPath, "make", async (toFolder, toName) => {
+      if (await standsAt(toFolder, toName)) throw unsafe(join(toBase, toPath), "exists already");
+      await rename(`${folder.self}/${name}`, `${toFolder.self}/${toName}`);
+    });
+    return true;
+  });
+  return moved ?? false;
 }
 
 /** Changes the mode of the regular files among `paths` in `base`; nothing else is touched. */

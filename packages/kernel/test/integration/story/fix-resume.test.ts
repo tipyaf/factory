@@ -243,6 +243,8 @@ describe("REQ-074/S-1 a review commit without its record", () => {
       const said = result.stdout + result.stderr;
       expect(result.stdout).not.toContain("adopted review_red");
       expect(await ofStep(repo.root, "discard"), said).toMatchObject([{ paths: ["own-rules.md", RED_TEST_FILE], reason: "a commit with changes outside the writable paths taken back: own-rules.md" }]);
+      const kept = String((await ofStep(repo.root, "discard"))[0]?.["kept"]);
+      expect(await git(["show", `${kept}:own-rules.md`], repo.root)).toBe("Written by an agent.");
       const prompts = await fake.prompts();
       expect(prompts, said).toHaveLength(2);
       expect(prompts[0]).toContain(AUTHOR);
