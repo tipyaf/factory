@@ -219,25 +219,40 @@ describe("REQ-072/S-3 core usage", () => {
     }
   });
 
-  it("REQ-072/S-3/AC-5 a link, a file over 1 MiB and a file with no front matter at main make their requests unknown", async () => {
+  it("REQ-072/S-3/AC-5 a link, a file over 1 MiB, a file with no front matter and an entry that is no file at main make their requests unknown", async () => {
     const home = newHome();
-    const targets = [["REQ-010", "sound"], ["REQ-9001", "linked"], ["REQ-9002", "large"], ["REQ-9003", "broken"]] as const;
+    const targets = [["REQ-010", "sound"], ["REQ-9001", "linked"], ["REQ-9002", "large"], ["REQ-9003", "broken"], ["REQ-9004", "nested"]] as const;
     const one = checkoutWith(home, { name: "one", project: "alpha", runs: targets.map(([request, step], index) => runRecord(`${request}/S-1`, index + 1, { step })) });
-    for (const request of ["REQ-010", "REQ-9002", "REQ-9003"]) writeRequest(one, request, SMALL);
+    for (const request of ["REQ-010", "REQ-9002", "REQ-9003", "REQ-9004"]) writeRequest(one, request, SMALL);
     // The link leads to a sound request: a reader that follows it gives a comparable group.
     symlinkSync("REQ-010", join(one, requestFolder("REQ-9001")));
     write(one, storyPath("REQ-9002", "S-1"), `${storyText("REQ-9002", "S-1", SMALL)}${"x".repeat(1024 * 1024)}\n`);
     write(one, `${requestFolder("REQ-9003")}/request.md`, `${MARKER} is not front matter\n`);
+    // A repository in the place of a story: git keeps its commit, not a file.
+    const nested = join(one, storyPath("REQ-9004", "S-1"));
+    rmSync(nested);
+    mkdirSync(nested);
+    git(nested, "init", "--quiet");
+    git(nested, "commit", "--quiet", "--allow-empty", "--message", "nested");
     commitToMain(one);
-    await importCheckouts(home, [one]);
+    // In this checkout, the folder of all the requests is a link to a folder with a sound request.
+    const two = checkoutWith(home, { name: "two", project: "beta", runs: [runRecord("REQ-010/S-1", 9, { step: "above" })] });
+    writeRequest(two, "REQ-010", SMALL);
+    renameSync(join(two, ".factory", "requests"), join(two, "specs"));
+    symlinkSync("../specs", join(two, ".factory", "requests"));
+    commitToMain(two);
+    await importCheckouts(home, [one, two]);
 
     const document = await usage(home);
-    expect([...document.unread].sort((a, b) => a.request.localeCompare(b.request))).toEqual([
+    const byRequest = (a: { project: string; request: string }, b: { project: string; request: string }): number => `${a.project} ${a.request}`.localeCompare(`${b.project} ${b.request}`);
+    expect([...document.unread].sort(byRequest)).toEqual([
       { project: "alpha", request: "REQ-9001", reason: "link" },
       { project: "alpha", request: "REQ-9002", reason: "too-large" },
       { project: "alpha", request: "REQ-9003", reason: "invalid" },
+      { project: "alpha", request: "REQ-9004", reason: "invalid" },
+      { project: "beta", request: "REQ-010", reason: "link" },
     ]);
-    for (const step of ["linked", "large", "broken"]) expect(groupOfStep(document, step), step).toMatchObject({ comparable: false, runs: 1 });
+    for (const step of ["linked", "large", "broken", "nested", "above"]) expect(groupOfStep(document, step), step).toMatchObject({ comparable: false, runs: 1 });
     expect(groupOfStep(document, "sound")).toMatchObject({ comparable: true, size: "S" });
   });
 
