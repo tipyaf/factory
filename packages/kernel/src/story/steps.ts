@@ -129,9 +129,12 @@ const KEPT_COPIES = 5;
 /** When a copy is made: of what a step finds as it starts, or while it works. Each has five places of its own, so that the tries of an agent never push out the older copy of a person's files. */
 export type CopyTime = "start" | "step";
 
-/** The refs of the copies of one story start so: neither branches nor tags, which a push of all of them would send. Pure. */
+/** The refs of every copy start so: neither branches nor tags, which a push of all of them would send. */
+export const COPY_REFS = "refs/fx/discarded/";
+
+/** The refs of the copies of one story start so. Pure. */
 export function keptFolder(target: string, time: CopyTime = "start"): string {
-  return `refs/fx/discarded/${target.replace("/", "-")}${time === "step" ? "-step" : ""}/`;
+  return `${COPY_REFS}${target.replace("/", "-")}${time === "step" ? "-step" : ""}/`;
 }
 
 /** The ref of a new copy; its name sorts by time. Pure. */

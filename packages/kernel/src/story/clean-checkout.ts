@@ -3,6 +3,7 @@
 import { parseDocument } from "yaml";
 import { expiredRawFiles, RAW_DIR, type PathKind } from "../measure/record.ts";
 import { isExempt, parseTargetArgs, statusEntries } from "./clean.ts";
+import { COPY_REFS } from "./steps.ts";
 
 export const MARK = ".fx-raw-copy";
 export const CHECKOUT_USAGE = "usage: fx clean checkout <folder> [--raw-to <folder>] [--apply]\n";
@@ -57,6 +58,8 @@ function rawReason(facts: CheckoutFacts, raw: CheckoutFacts["raw"][number]): str
   return [];
 }
 
+const isCopy = (name: string): boolean => name.startsWith(COPY_REFS);
+
 export function keptReasons(facts: CheckoutFacts): string[] {
   return [
     ...named("modified or untracked, compared with every filter off:", facts.modified),
@@ -65,7 +68,8 @@ export function keptReasons(facts: CheckoutFacts): string[] {
     ...named("a submodule or a nested git entry:", facts.nested),
     ...named("stash:", facts.stashes),
     ...named("linked worktree:", facts.linkedWorktrees),
-    ...named("the remote origin does not hold:", facts.unheld),
+    ...named("copies of discarded files (in that checkout, see one with: git show --stat <ref>, delete it with: git update-ref -d <ref>, then git prune):", facts.unheld.filter(isCopy)),
+    ...named("the remote origin does not hold:", facts.unheld.filter((name) => !isCopy(name))),
     ...(facts.remoteUnusable === null ? [] : [facts.remoteUnusable]),
     ...named("records that are not saved:", facts.leftovers),
     ...named("alive or cannot be told:", facts.alive),

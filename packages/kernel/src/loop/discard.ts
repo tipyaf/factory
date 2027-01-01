@@ -14,6 +14,11 @@ function showCopy(ref: string): string {
   return `git show --stat ${ref}`;
 }
 
+/** What an error says of the copy `ref`, which no record names yet. */
+function inCopy(ref: string): string {
+  return `the changed files of the worktree are in a copy, see it with: ${showCopy(ref)}`;
+}
+
 /** The ignore files the worktree changed that the reset puts back: until then they hide files that the clean deletes after it. */
 async function changedIgnoreFiles(worktree: string): Promise<string[]> {
   const known = new Set([...(await listed(["ls-files", "--cached", "-z"], worktree)), ...(await listed(["ls-tree", "-r", "--name-only", "-z", "HEAD"], worktree))]);
@@ -57,7 +62,8 @@ async function withCopyIndex<T>(context: StoryContext, from: string, work: (inde
 
 /**
  * Adds to the copy `ref` the files that a changed ignore file hides, which git lists once the ignore files are those of
- * HEAD. They are then put back byte for byte: a copy changes nothing of the worktree, whether it ends well or not.
+ * HEAD. They are then put back byte for byte: a copy changes nothing of the worktree, whether it ends well or not. One that
+ * cannot be put back does not stop the others, and the error names it.
  */
 async function addHidden(worktree: string, ref: string, index: CopyIndex): Promise<void> {
   const changed = await changedIgnoreFiles(worktree);
@@ -69,15 +75,23 @@ async function addHidden(worktree: string, ref: string, index: CopyIndex): Promi
     if (entry.kind !== "absent" || dirname(path) === "." || (await entryInside(worktree, dirname(path))).kind === "folder") standing.set(path, entry);
   }
   if (standing.size === 0) return;
-  try {
+  const errors: unknown[] = [];
+  const failed = (error: unknown): void => void errors.push(error);
+  const add = async (): Promise<void> => {
     await gitOk(["--literal-pathspecs", "restore", "--source=HEAD", "--worktree", "--", ...standing.keys()], worktree);
     await index.addShown();
     await gitOk(["update-ref", ref, await index.commit()], worktree);
-  } finally {
-    await withCopy(() => ref, async () => {
-      for (const [path, entry] of standing) await restoreInside(worktree, path, entry);
+  };
+  await add().catch(failed);
+  const left: string[] = [];
+  for (const [path, entry] of standing) {
+    await restoreInside(worktree, path, entry).catch((error: unknown) => {
+      failed(error);
+      left.push(path);
     });
   }
+  if (errors.length === 0) return;
+  throw new Error([reasonOf(errors[0]), ...(left.length === 0 ? [] : [`not put back: ${left.join(", ")}`, inCopy(ref)])].join("; "), { cause: errors[0] });
 }
 
 /**
@@ -135,7 +149,7 @@ export async function withCopy<T>(refOf: () => string | undefined, work: () => P
   } catch (error) {
     const ref = refOf();
     if (ref === undefined) throw error;
-    throw new Error(`${reasonOf(error)}; the changed files of the worktree are in a copy, see it with: ${showCopy(ref)}`, { cause: error });
+    throw new Error(`${reasonOf(error)}; ${inCopy(ref)}`, { cause: error });
   }
 }
 

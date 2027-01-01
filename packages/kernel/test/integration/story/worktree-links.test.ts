@@ -44,10 +44,17 @@ describe("the kernel's steps stay inside the worktree (hotfix after checkpoint A
         await put(worktree, `${folder}/.gitignore`, "mine.csv\n");
         await put(worktree, `${folder}/mine.csv`, `${folder}\n`);
       }
+      const refuses = async (reason: RegExp): Promise<void> => {
+        await expect(discardLeftovers(repo.context, clock)).rejects.toThrow(reason);
+        const standing = await Promise.all(["sub", "docs/.gitignore", "two/.gitignore", "gone/.gitignore"].map((path) => textOf(join(worktree, path))));
+        expect(standing).toEqual(["a file\n", "mine.csv\n", "mine.csv\n", undefined]);
+      };
+      // Git can neither replace the ignore file of a read-only folder nor can it be put back: the files after it are.
+      await chmod(join(worktree, "docs"), 0o555);
+      await refuses(/WORKTREE_NOT_COPIED.*unable to.*not put back: docs\/\.gitignore;.*git show --stat/s);
+      await chmod(join(worktree, "docs"), 0o755);
       await chmod(join(worktree, "two/mine.csv"), 0o000);
-      await expect(discardLeftovers(repo.context, clock)).rejects.toThrow("WORKTREE_NOT_COPIED");
-      const standing = await Promise.all(["sub", "docs/.gitignore", "two/.gitignore", "gone/.gitignore"].map((path) => textOf(join(worktree, path))));
-      expect(standing).toEqual(["a file\n", "mine.csv\n", "mine.csv\n", undefined]);
+      await refuses(/WORKTREE_NOT_COPIED/);
       await chmod(join(worktree, "two/mine.csv"), 0o600);
       await discardLeftovers(repo.context, clock);
       const record: unknown = JSON.parse((await textOf(join(repo.root, ".factory/state/steps.jsonl"))) ?? "");

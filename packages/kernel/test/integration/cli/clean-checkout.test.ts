@@ -284,6 +284,18 @@ describe("fx clean checkout --apply", () => {
         const folder = await world.clone(`spare-${String(index)}`);
         await expectKept(world, folder, await make(folder, world), why);
       }
+      // Every tip of the remote is fetched: only the copy can keep the checkout.
+      await git(["fetch", "-q", "origin"], world.repo.root);
+      const copies = await world.clone("spare-copies");
+      const ref = "refs/fx/discarded/REQ-010-S-1/20260101T000000000Z";
+      await git(["update-ref", ref, await commitOnto(copies, "main", { "mine.txt": "mine\n" }, "discarded")], copies);
+      await expectKept(world, copies, new RegExp(`git update-ref -d.*git prune.*${ref}`), "a copy of discarded files");
+      // What the reason says to do is enough.
+      await git(["update-ref", "-d", ref], copies);
+      await git(["prune"], copies);
+      const removed = await fx(["clean", "checkout", copies, "--raw-to", world.rawTo, "--apply"], world.repo.root);
+      expect(removed.code, output(removed)).toBe(0);
+      expect(await exists(copies)).toBe(false);
       // The grafts of the current checkout make the commit look like a parent of the main branch of the remote.
       const { repo } = world;
       const folder = await world.clone("spare-grafts");

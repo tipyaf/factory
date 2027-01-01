@@ -56,8 +56,8 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
   const afterGreen = (await storyCommits(context)).some((commit) => commit.subject === `feat(${target}): green`);
   const tampering = await checkIntegrity(context);
   if (tampering.length > 0) return { ok: false, problems: await appendDefect(context, clock, "test_tampering", tampering) };
-  let problems: readonly Problem[] = [];
   let output = "";
+  let problems: readonly Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardInStep(context, clock);
     const prompt = disputePrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, n, dispute: input, problems, component: context.componentPath, runners });

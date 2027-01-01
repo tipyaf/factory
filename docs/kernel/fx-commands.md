@@ -798,7 +798,7 @@ A step also throws files away while it works: before an agent tries again, after
   - a staged text when the file on disk has another one or is gone;
   - a file marked `skip-worktree`, when no other file changed and a landing removes the worktree;
   - what is left of a worktree whose removal was cut after its `.git` was gone.
-- The copies stay on this machine: no command of `fx` pushes them, nor does a push of branches or tags. `git push --mirror` would. `fx clean checkout` keeps a checkout that holds one, and names the ref; after you delete a copy it still keeps the checkout, and names the commit, until git prunes it.
+- The copies stay on this machine: no command of `fx` pushes them, nor does a push of branches or tags. `git push --mirror` would. `fx clean checkout` keeps a checkout that holds one, also after the landing of its story, and names the ref. To let the checkout go: look at the copy, delete it, then run `git prune` once in that checkout. Without `git prune` the checkout is still kept, and only the commit is named. `git prune` deletes every object that no ref, reflog or index names, not the copy alone.
 
 ### The paths of the commits
 
