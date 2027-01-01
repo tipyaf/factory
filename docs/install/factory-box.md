@@ -290,7 +290,7 @@ The rest of this page applies as it is: the firewall canary, the sign-in, the da
 
 Two things differ from a Mac, and `box-up.sh` sets both: the machine is QEMU instead of `vz`, and Lima's own name server is off. QEMU then answers the box's DNS at the same address, `192.168.5.3`, and asks the name server of your computer, so the firewall of the box has the same rules on both.
 
-If `box-up.sh` ends with `its recipe did not finish`, `recipe started` of `box/host/box-status.sh` is the version that failed, and `fx box up` and `fx box upgrade` refuse to put an older one on the box (`BOX_AHEAD`): correct the cause, then run the same version or a newer one. On Linux, `box-up.sh` prints the last lines of `~/.lima/factory/serial.log`, where the whole output of the recipe is.
+If `box-up.sh` ends with `its recipe did not finish`, `recipe started` of `box/host/box-status.sh` is the last version that started. While the box runs, `fx box up` and `fx box upgrade` refuse to put an older one on it (`BOX_AHEAD`): correct the cause, then run the same version or a newer one. Two ways past this refusal stay open: a checkout at recipe 7 or older does not know `recipe started`, and `box/host/box-up.sh` run directly compares nothing. On Linux, `box-up.sh` prints the last lines of `~/.lima/factory/serial.log`, where the whole output of the recipe is.
 
 If it says that `limactl start` stopped waiting after 10 minutes, the computer or its connection is slow and the recipe may still be running: wait, then run `box/host/box-status.sh`. The box is ready when it shows the recipe version of `box/versions.env`.
 
