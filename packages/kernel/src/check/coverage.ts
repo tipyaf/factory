@@ -84,14 +84,25 @@ export function startsRegex(source: string, last: number): boolean {
   if (last < 0) return true;
   const c = source.charAt(last);
   if (/[A-Za-z0-9_$]/.test(c)) {
-    const word = /[A-Za-z0-9_$]+$/.exec(source.slice(0, last + 1));
-    return word !== null && REGEX_KEYWORDS.has(word[0]);
+    const before = source.slice(Math.max(0, last - 40), last + 1);
+    const word = /[A-Za-z0-9_$]+$/.exec(before);
+    // `o.in` and `#in` are members, not keywords; `...typeof` is one.
+    return word !== null && REGEX_KEYWORDS.has(word[0]) && !/(?:(?<!\.)\.\s*|#)$/.test(before.slice(0, word.index));
   }
+  // The point of `1.`, and the `</` of a closing tag.
+  if (c === "." && /\d/.test(source.charAt(last - 1))) return false;
+  if (c === "<" && source.charAt(last + 1) === "/") return false;
   return !")]}".includes(c);
 }
 
 /** Index after the regex literal starting at `start` (a `/`): to its closing `/` and flags, or to the end of the line. */
-export function regexEnd(source: string, start: number): number {
+function regexEnd(source: string, start: number): number {
+  const newline = source.indexOf("\n", start);
+  return regexClose(source, start) ?? (newline === -1 ? source.length : newline);
+}
+
+/** Index after the closing `/` and the flags of the regex literal starting at `start`; undefined when its line does not close it. */
+export function regexClose(source: string, start: number): number | undefined {
   let i = start + 1;
   let inClass = false;
   while (i < source.length && source.charAt(i) !== "\n") {
@@ -109,7 +120,7 @@ export function regexEnd(source: string, start: number): number {
     }
     i += 1;
   }
-  return Math.min(i, source.length);
+  return undefined;
 }
 
 /** Index of the parenthesis closing the one at `open`, not counting strings, templates, regex literals and comments, or -1. */

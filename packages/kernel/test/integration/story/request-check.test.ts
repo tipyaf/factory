@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -409,6 +409,14 @@ describe("REQ-034/S-1 fx request check commits its record on the integration bra
       expect(refused.stdout).toMatch(/^STATE_COMMIT_CHECKED_OUT .*\/second; commit the records there$/m);
       expect(refused.code, refused.stdout + refused.stderr).toBe(0);
       expect((await tipOf(repo.root, INTEGRATION)).tip).toBe(tip);
+
+      // Records that could not be committed there either are still a refusal.
+      await appendFile(join(second, STEPS), "{bad\n");
+      await git(["commit", "-q", "-a", "-m", "hand edit"], second);
+      const broken = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(broken.stdout).toContain("STATE_COMMIT_DIVERGED");
+      expect(broken.stdout).toContain("STATE_COMMIT_CHECKED_OUT");
+      expect(broken.code).toBe(1);
     }, files);
   });
 

@@ -45,6 +45,9 @@ describe("REQ-020/S-1 disabled tests outside string literals", () => {
       'const re = /`/; it.skip("a", run);',
       'import * as v from "vitest";\nv.it("a", { skip: true }, run);',
       'const slow: TestAPI = test.extend({});\nslow("a", { skip: true }, run);',
+      'it!.only("a", run);',
+      'it.extend({}).only("a", run);',
+      'it.extend({}).concurrent.todo("a");',
     ];
     expect(forms.filter((form) => disabledTestLines(form).length !== 1)).toEqual([]);
     expect(disabledTestLines(source(["it", '  .skip("a", run);']))).toEqual([2]);
@@ -72,6 +75,16 @@ describe("REQ-020/S-1 disabled tests outside string literals", () => {
       'const kinds = ["skip"].includes(kind);',
     ];
     expect(other.filter((form) => runtimeSkipLines(form).length !== 0)).toEqual([]);
+  });
+
+  it("REQ-020/S-1/AC-2 a division hides nothing of its line, also when the line holds a second slash", () => {
+    const divisions = ["1. / 2", "o.in / 2", "o?.of / 2", "a !/ 2", "a! / 2", "f(x) !/ 2", "<b>x</b>", "{ b: 1 }\n/ 2", "o. if (x) / 2", "this.#if (x) / 2"];
+    const lines = divisions.flatMap((code) => [`const h = ${code}; it.only("a", run);`, `const h = ${code}; it.only("a", run); // b`]);
+    expect(lines.filter((line) => disabledTestLines(line).length !== 1)).toEqual([]);
+    // A slash with no second one on its line opens no regex, whatever stands before it.
+    expect(disabledTestLines('f(() => {}\n/ 2); it.only("a", run);')).toEqual([2]);
+    const regexes = ["[.../it.only(/.source]", "if (x) !/it.only(/.test(s)", "if (x) {\n}\n/it.only(/.test(s)", "x = !/it.only(/.test(s)", "return /it.only(/"];
+    expect(regexes.filter((code) => disabledTestLines(code).length !== 0)).toEqual([]);
   });
 
   it("REQ-020/S-1/AC-2 a string continued by a backslash spans the next line, with LF or CRLF endings", () => {
