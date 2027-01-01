@@ -16,6 +16,7 @@ import { architectChecklistProblems, architectPlan, architectPrompt, architectWr
 import { readLoopConfig } from "../story/config.ts";
 import { ARCHITECT_POLICY, pathsOutsideWritable } from "../story/spec-stage.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
+import { givenRequest, type GivenRequest } from "./judged-request.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { amendSpec } from "./amend.ts";
 import { writeInside } from "./inside.ts";
@@ -100,7 +101,7 @@ interface Run {
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
-async function runInWorktree(input: ArchitectInput, before: string, breakdownText: string | undefined, worktree: string): Promise<Run> {
+async function runInWorktree(input: ArchitectInput, before: string, given: GivenRequest, breakdownText: string | undefined, worktree: string): Promise<Run> {
   const { root, request } = input;
   const none = (problems: readonly Problem[]): Run => ({ written: [], problems });
   const folder = `.factory/requests/${request}`;
@@ -121,7 +122,7 @@ async function runInWorktree(input: ArchitectInput, before: string, breakdownTex
   const prompt = architectPrompt({
     request,
     requestPath: `${folder}/request.md`,
-    requestText: before,
+    requestText: given.prompt,
     components: config.components,
     rules,
     adrs,
@@ -142,7 +143,7 @@ async function runInWorktree(input: ArchitectInput, before: string, breakdownTex
   const staged = await stageRequestFolder({ worktree, request, policy: ARCHITECT_POLICY, ...(input.followAny === undefined ? {} : { followAny: input.followAny }) });
   if (staged.problems.length > 0) return none(staged.problems);
   const requestFile = staged.files.find((file) => file.path === requestPath);
-  if (requestChanged(before, requestFile?.bytes.toString("utf8"))) return none([failure("ARCH_WRITE_PROTECTED", "the architect changed request.md; it may change none of it")]);
+  if (requestChanged(given.file, requestFile?.bytes.toString("utf8"))) return none([failure("ARCH_WRITE_PROTECTED", "the architect changed request.md; it may change none of it")]);
 
   const invalid = await invalidFiles(root, request, staged.files, breakdownText);
   if (invalid.length > 0) return none(invalid);
@@ -163,8 +164,9 @@ async function runInSandbox(input: ArchitectInput, before: string, breakdownText
     await removeWorktree(root, worktree, branch);
     await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
     await linkDependencies(root, worktree);
-    await writeInside(worktree, `.factory/requests/${request}/request.md`, before);
-    return await runInWorktree(input, before, breakdownText, worktree);
+    const given = await givenRequest(root, request, before);
+    await writeInside(worktree, `.factory/requests/${request}/request.md`, given.file);
+    return await runInWorktree(input, before, given, breakdownText, worktree);
   } catch (error) {
     return { written: [], problems: [failure("ARCH_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {

@@ -19,6 +19,7 @@ import { loadAgentSettings } from "./agent-settings.ts";
 import { removeInside, writeInside } from "./inside.ts";
 import { readExclude, readKeptExclude, restoreExclude } from "./scope.ts";
 import { removeWorktree, undoHiding } from "./planner.ts";
+import { givenRequest, type GivenRequest } from "./judged-request.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { copyStaged } from "./spec-copy.ts";
@@ -141,7 +142,7 @@ interface Run {
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
-async function runInWorktree(input: DesignerInput, before: string, main: ReadonlyMap<string, string>, worktree: string): Promise<Run> {
+async function runInWorktree(input: DesignerInput, before: string, given: GivenRequest, main: ReadonlyMap<string, string>, worktree: string): Promise<Run> {
   const { root, request } = input;
   const none = (problems: readonly Problem[]): Run => ({ written: [], problems });
   const folder = `.factory/requests/${request}`;
@@ -166,7 +167,7 @@ async function runInWorktree(input: DesignerInput, before: string, main: Readonl
   const prompt = designerPrompt({
     templates: await promptTemplates(),
     request,
-    requestText: before,
+    requestText: given.prompt,
     turn: input.turn,
     components: Object.entries(config.components).map(([id, component]) => ({ id, path: component.path })),
     rules,
@@ -207,7 +208,7 @@ async function runInWorktree(input: DesignerInput, before: string, main: Readonl
 
   const protectedProblems: Problem[] = [];
   const textOf = (path: string): string | undefined => staged.files.find((file) => file.path === path)?.bytes.toString("utf8");
-  if (requestChanged(before, textOf(requestPath))) protectedProblems.push(failure("DESIGN_WRITE_PROTECTED", `the designer changed ${requestPath}; it may change none of it`, requestPath));
+  if (requestChanged(given.file, textOf(requestPath))) protectedProblems.push(failure("DESIGN_WRITE_PROTECTED", `the designer changed ${requestPath}; it may change none of it`, requestPath));
   const answersStaged = textOf(answersPath);
   const answersChanged = answersText === undefined ? answersStaged !== undefined : requestChanged(answersText, answersStaged);
   if (answersChanged) protectedProblems.push(failure("DESIGN_WRITE_PROTECTED", `the designer changed ${answersPath}; it may change none of it`, answersPath));
@@ -233,11 +234,12 @@ async function runInSandbox(input: DesignerInput, before: string, main: Readonly
     await removeWorktree(root, worktree, branch);
     await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
     await linkDependencies(root, worktree);
+    const given = await givenRequest(root, request, before);
     const target = `.factory/requests/${request}`;
-    await writeInside(worktree, `${target}/request.md`, before);
+    await writeInside(worktree, `${target}/request.md`, given.file);
     for (const name of DOSSIER_FILES) await removeInside(worktree, `${target}/${name}`);
     for (const [name, content] of bytes) await writeInside(worktree, `${target}/${name}`, content);
-    return await runInWorktree(input, before, main, worktree);
+    return await runInWorktree(input, before, given, main, worktree);
   } catch (error) {
     return { written: [], problems: [failure("DESIGN_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {

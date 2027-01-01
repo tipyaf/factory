@@ -12,6 +12,7 @@ import { needVerdictPrompt } from "../story/prompts.ts";
 import { VERDICT_FILE } from "../story/verdict-path.ts";
 import { noVerdict, unfinishedRun, usagePause } from "./agent.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
+import { judgedRequest } from "./judged-request.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { recorded } from "./util.ts";
@@ -43,7 +44,7 @@ async function verifyNeed(root: string, request: string, requestText: string, le
   const verifier = await loadPlaybook("verifier", agents.settings["verifier"]);
   if (!verifier.ok) return invalid(`the verifier playbook is invalid: ${verifier.problems.map((item) => item.message).join("; ")}`);
   const requestPath = `.factory/requests/${request}/request.md`;
-  const prompt = needVerdictPrompt({ templates: await promptTemplates(), target: request, requestPath, requestText, item: NEED_ITEM });
+  const prompt = needVerdictPrompt({ templates: await promptTemplates(), target: request, requestPath, requestText: await judgedRequest(root, request, requestText), item: NEED_ITEM });
   const { path: verdictFile, run, text } = await runVerdict({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, readOnlyPaths: [], target: request, step: "verify", attempt: 1, ...verifier.settings });
   const paused = await usagePause({ root, target: request, config: { level } }, () => new Date().toISOString(), run);
   if (paused.length > 0) return { kind: "stopped", problems: paused };

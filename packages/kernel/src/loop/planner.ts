@@ -21,6 +21,7 @@ import { requestChanged } from "../story/architect.ts";
 import { readGateVerify, readLoopConfig } from "../story/config.ts";
 import { breakdownChecklistProblems, breakdownPlan, breakdownPrompt, breakdownWritablePaths, PLANNER_POLICY } from "../story/planner.ts";
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
+import { givenRequest, type GivenRequest } from "./judged-request.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { linkDependencies } from "./start.ts";
@@ -109,7 +110,7 @@ interface Run {
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
-async function runInWorktree(input: PlannerInput, before: string, dossier: readonly DossierFile[], worktree: string): Promise<Run> {
+async function runInWorktree(input: PlannerInput, before: string, given: GivenRequest, dossier: readonly DossierFile[], worktree: string): Promise<Run> {
   const { root, request } = input;
   const none = (problems: readonly Problem[]): Run => ({ written: [], stories: 0, problems });
   const folder = `.factory/requests/${request}`;
@@ -129,7 +130,7 @@ async function runInWorktree(input: PlannerInput, before: string, dossier: reado
   const prompt = breakdownPrompt({
     request,
     requestPath: `${folder}/request.md`,
-    requestText: before,
+    requestText: given.prompt,
     components: config.components,
     rules,
     writablePaths,
@@ -152,7 +153,7 @@ async function runInWorktree(input: PlannerInput, before: string, dossier: reado
   const staged = await stageRequestFolder({ worktree, request, policy: PLANNER_POLICY, ...(input.followAny === undefined ? {} : { followAny: input.followAny }) });
   if (staged.problems.length > 0) return none(staged.problems);
   const requestFile = staged.files.find((file) => file.path === requestPath);
-  if (requestChanged(before, requestFile?.bytes.toString("utf8"))) return none([failure("BREAKDOWN_WRITE_PROTECTED", "the planner changed request.md; it may change none of it")]);
+  if (requestChanged(given.file, requestFile?.bytes.toString("utf8"))) return none([failure("BREAKDOWN_WRITE_PROTECTED", "the planner changed request.md; it may change none of it")]);
 
   const invalid = await invalidFiles(root, request, before, staged.files);
   if (invalid.length > 0) return none(invalid);
@@ -175,8 +176,9 @@ async function runInSandbox(input: PlannerInput, before: string, dossier: readon
     await removeWorktree(root, worktree, branch);
     await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
     await linkDependencies(root, worktree);
-    await writeInside(worktree, `.factory/requests/${request}/request.md`, before);
-    return await runInWorktree(input, before, dossier, worktree);
+    const given = await givenRequest(root, request, before);
+    await writeInside(worktree, `.factory/requests/${request}/request.md`, given.file);
+    return await runInWorktree(input, before, given, dossier, worktree);
   } catch (error) {
     return { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {

@@ -8,10 +8,11 @@ import { gateStatus, runGate } from "../../gate/run.ts";
 import { specFingerprint } from "../../gate/fingerprint.ts";
 import { fingerprintMatchesPrompt, reusableVerdict, VERDICT_KEY_FORMAT, verdictKey } from "../../gate/verdict-key.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
-import { acceptedFromWriter, noteItems, requestAsJudged } from "../../gate/notes-items.ts";
+import { noteItems } from "../../gate/notes-items.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
 import { noVerdict, unfinishedRun, usagePause } from "../../loop/agent.ts";
 import { loadAgentSettings } from "../../loop/agent-settings.ts";
+import { judgedRequest } from "../../loop/judged-request.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { runVerdict } from "../../loop/verdict-file.ts";
 import { problem } from "../../spec/common.ts";
@@ -171,7 +172,7 @@ async function designPrompt(root: string, target: string, folder: string, templa
   const absent = read2.find((rule) => rule.text === undefined);
   if (absent !== undefined) return { missing: absent.path };
   const rules = read2.map((rule) => ({ ...rule, text: rule.text ?? "" }));
-  return { prompt: designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: await judgedRequest(root, target, folder) }, dossier, rules, items, checklistText }) };
+  return { prompt: designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: await readJudgedRequest(root, target, folder) }, dossier, rules, items, checklistText }) };
 }
 
 /** The sections of `request.md` that a story cites with `request_sections`, in the order cited. */
@@ -191,9 +192,8 @@ async function securityChecklist(root: string, projectText: string): Promise<{ r
 }
 
 /** `request.md` for the design, breakdown and plan verdicts, without the spec writer's additions. */
-async function judgedRequest(root: string, request: string, folder: string): Promise<string> {
-  const text = (await nodeFs.readText(join(root, folder, "request.md"))) ?? "";
-  return requestAsJudged(text, acceptedFromWriter(await readSteps(root), request));
+async function readJudgedRequest(root: string, request: string, folder: string): Promise<string> {
+  return judgedRequest(root, request, (await nodeFs.readText(join(root, folder, "request.md"))) ?? "");
 }
 
 interface Judged {
@@ -235,9 +235,9 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const prompt = design !== undefined
     ? design.prompt
     : isBreakdown
-    ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await judgedRequest(root, request, folder), breakdownPath: mainPath, breakdownText: mainText, items, checklistText, checklistPath: `${folder}/checklists/${stage}.yaml` })
+    ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await readJudgedRequest(root, request, folder), breakdownPath: mainPath, breakdownText: mainText, items, checklistText, checklistPath: `${folder}/checklists/${stage}.yaml` })
     : isPlan
-    ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await judgedRequest(root, request, folder), planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
+    ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await readJudgedRequest(root, request, folder), planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
     : isRequest
     ? requestVerdictPrompt({ templates, target, requestPath: mainPath, requestText: mainText, rules, stories: await storyFiles(root, folder), items, checklistText, ...(security !== undefined && asked.includes("security-line-true") ? { securityChecklist: security } : {}) })
     : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText, requestSections: await citedRequestSections(root, folder, parsed.ok ? parsed.file.frontMatter["request_sections"] : undefined) });
