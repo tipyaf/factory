@@ -34,6 +34,8 @@ Today the command sandbox runs the tests of the factory's own work only (the sto
 ## Notes
 Probe: probe.md
 
+**Backlog entry**: P-65 of `docs/bootstrap/04-user-needs.md`.
+
 **Items this request cites**: SEC-097, SEC-098, SEC-110.
 
 - SEC-097: the install of the run is the one of the request check, in the sandbox and offline. No dependency runs a build script at install: `onlyBuiltDependencies` is empty in `pnpm-workspace.yaml`. That file is the one of the commit, as in a request check, so a pull request can add a name to it; the script then runs in the sandbox.
