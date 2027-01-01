@@ -43,7 +43,7 @@ The user accepted the rule against this on 2026-12-31 (UN-52, ADR-0079): a known
 
 - SEC-011, SEC-013: the new texts of the body of a pull request and of the state records go through the search for secrets of today (S-1, S-2; review item).
 - SEC-058: the yes of the user becomes a sensitive action there; this request only quotes it, and says so.
-- SEC-061: the file of the last resort is data: closed keys, limited sizes, paths that do not leave the project, printed on one line without control characters (S-1, AC-1 and AC-5).
+- SEC-061: the file of the last resort is data: closed keys, limited sizes, paths that do not leave the project, printed on one line without control characters (S-1, AC-1, AC-4 and AC-5).
 - SEC-089: every proof that is run again runs in the sandbox of the story loop (S-2; review item).
 - SEC-150 (review item): this list; each item names its place.
 - SEC-151 (review item): the Security part of the reviewer's playbook changes one sentence (S-2) and still asks for each cited item.
