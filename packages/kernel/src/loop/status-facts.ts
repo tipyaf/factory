@@ -201,7 +201,8 @@ const DOC_FILES = ["README.md", "docs/bootstrap/README.md", ".factory/plan.yaml"
 const DOC_FOLDERS = ["docs/decisions", "docs/analyses"];
 
 /**
- * The documents of the working tree, the registry's names and the gate freshness of the stories of requests not yet built.
+ * The documents of the working tree, the registry's names, the gate freshness of the stories of requests not yet built and
+ * that of the architecture of requests not yet delivered.
  * The gate records are those of the working tree too: a record names the files it passed on, so an amendment that is not on
  * `main` yet is judged with the record written beside it.
  */
@@ -221,7 +222,13 @@ async function readDocFacts(root: string, facts: StatusFacts, commands: readonly
   for (const id of Object.keys(facts.requests)) await add(`${REQUESTS}/${id}/request.md`);
   const records = parseLenient((await nodeFs.readText(join(root, GATES))) ?? "").records as GateRecord[];
   const gates: DocFacts["gates"][number][] = [];
+  const plans: DocFacts["plans"][number][] = [];
+  // The branch that an amendment leaves does not make a delivered request unfinished.
+  const landed: StatusFacts = { ...facts, ahead: [] };
   for (const [id, request] of Object.entries(facts.requests)) {
+    if (requestStatus(landed, id).state !== "merged" && (await nodeFs.readText(join(root, REQUESTS, id, "architecture.md"))) !== undefined) {
+      plans.push({ request: id, status: await gateStatus(records, id, root, nodeFs) });
+    }
     const state = requestStatus(facts, id).state;
     if (state !== "specified" && state !== "building") continue;
     for (const story of request.stories) {
@@ -229,5 +236,5 @@ async function readDocFacts(root: string, facts: StatusFacts, commands: readonly
       gates.push({ story: target, state, status: await gateStatus(records, target, root, nodeFs) });
     }
   }
-  return { files, lists, commands, gates };
+  return { files, lists, commands, gates, plans };
 }

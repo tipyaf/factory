@@ -7,7 +7,8 @@ import { docInvariants } from "../../../src/check/doc-invariants.ts";
  *   the `ADR-*.md` files of `docs/decisions` and the `request.md` of each request folder; an absent document has no key;
  * - `lists`: the file names of a folder, by the folder's path (`docs/decisions`, `docs/analyses`);
  * - `commands`: the command names of the `fx` registry;
- * - `gates`: each story with its request's state and its `gateStatus` (`gate/run.ts`).
+ * - `gates`: each story with its request's state and its `gateStatus` (`gate/run.ts`);
+ * - `plans`: the `gateStatus` of each request with an `architecture.md` and a story not landed on main.
  */
 type Docs = Parameters<typeof docInvariants>[0];
 type Problem = ReturnType<typeof docInvariants>[number];
@@ -85,6 +86,7 @@ function clean(): Docs {
     },
     commands: ["help", "status"],
     gates: [],
+    plans: [],
   };
 }
 
@@ -137,6 +139,6 @@ describe("docInvariants", () => {
   });
 
   it("REQ-044/S-6/AC-1 an absent document is skipped", () => {
-    expect(docInvariants({ files: {}, lists: {}, commands: ["help", "status"], gates: [] })).toEqual([]);
+    expect(docInvariants({ files: {}, lists: {}, commands: ["help", "status"], gates: [], plans: [] })).toEqual([]);
   });
 });
