@@ -103,12 +103,16 @@ export async function holdingWorktreeList<T>(root: string, action: (locked: Lock
   }
 }
 
+async function refuseMovedFolder(cwd: string): Promise<void> {
+  const moved = await worktreeFolderProblem(cwd);
+  if (moved !== undefined) throw new Error(`${moved.code}: ${moved.message}`);
+}
+
 type StoryWorktree = NonNullable<ReturnType<typeof worktreeOf>>;
 
 /** The story worktree that `cwd` is, if it is one, and the arguments that each run of git there starts with. */
 async function placeOf(cwd: string, deadline?: number): Promise<{ readonly place: StoryWorktree | undefined; readonly safety: readonly string[] }> {
-  const moved = await worktreeFolderProblem(cwd);
-  if (moved !== undefined) throw new Error(`${moved.code}: ${moved.message}`);
+  await refuseMovedFolder(cwd);
   const place = worktreeOf(await realpath(cwd).catch(() => cwd));
   const safety = gitSafetyArgs(await hooksDirOf(place?.root ?? cwd, deadline));
   return { place, safety };
@@ -134,13 +138,17 @@ export async function git(args: readonly string[], cwd: string, env: Readonly<Re
 }
 
 /**
- * Gives a function that runs git in `cwd` as `git` does, for many runs one after the other: the worktree is looked at
- * once, here, since that reads all its folders. Each run then stays on the repository found.
+ * Gives a function that runs git in `cwd` as `git` does, for many runs one after the other. The repository of the worktree
+ * is looked at once, here, since that reads all its folders, and each run stays on it; that the worktree folder is still a
+ * real folder is looked at before each run.
  */
 export async function gitIn(cwd: string): Promise<(args: readonly string[]) => Promise<GitResult>> {
   const { place, safety } = await placeOf(cwd);
   const own = place === undefined ? { args: [], env: {} } : await ownRepository(place);
-  return (args) => run([...safety, ...own.args, ...args], cwd, own.env);
+  return async (args) => {
+    await refuseMovedFolder(cwd);
+    return run([...safety, ...own.args, ...args], cwd, own.env);
+  };
 }
 
 /** What keeps git on the worktree's own repository; rejects when `.git` was redirected or a repository is nested in the worktree. */

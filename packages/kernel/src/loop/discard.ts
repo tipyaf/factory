@@ -224,7 +224,8 @@ interface Unwritten {
  * tracked file that nobody changed: one that the index names twice, or one seen through a link whose target is then removed.
  * Each file has a run of git of its own, whose exit code alone says whether that file is written: one code for many files
  * would leave open which of them failed, and a file written in part stands on the disk as the others do. No run takes the
- * lock of the index (`--index`), so none fails for a lock that another git holds; the next `git status` reads the new files.
+ * lock of the index (`--index`), so none fails for a lock that another git holds. The next `git status` reads the new
+ * files: one whose line ends in `HEAD` are not those that its rule gives then shows as modified, which stops no discard.
  * Each file is looked at just before its run, and has no second one: what a person writes in one that stands stays. Git also
  * replaces a link or a file that stands in place of one of their folders: the copy has it. A name that is no UTF-8 text
  * cannot be given here, so it counts as not written.

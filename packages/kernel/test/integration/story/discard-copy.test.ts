@@ -532,6 +532,19 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
     });
   });
 
+  it.each([
+    { swapped: "the worktree is a link to another folder", swap: (worktree: string, outside: string) => `mv '${worktree}' '${outside}/moved'; ln -s '${outside}/other' '${worktree}'`, written: undefined },
+    { swapped: "its .git names another repository", swap: (_: string, outside: string) => `echo 'gitdir: ${outside}/other' > .git`, written: "of HEAD\n" },
+  ])("a discard writes only from its own repository, in its own folder, when $swapped since it began to write", async ({ swap, written }) => {
+    await withLinkRepo(async (repo) => {
+      const { worktree, outside } = repo;
+      await mkdir(join(outside, "other/docs"), { recursive: true });
+      await withFilter(repo, ["docs/a.txt", "docs/b.md"], "rm -f docs/a.txt docs/b.md", `${swap(worktree, outside)}; cat`);
+      expect(await said(() => keepAndDiscard(repo.context, clock(), "start"))).toContain("WORKTREE_GIT_TAMPERED");
+      expect(await textOf(join(worktree, "docs/b.md"))).toBe(written);
+    });
+  });
+
   it("a discard removes a new file that stands in the empty folder of a submodule with a decomposed name", async () => {
     await withLinkRepo(async (repo) => {
       const { worktree } = repo;
