@@ -124,9 +124,9 @@ Kept until a later request, or because it is what a test asserts or a wait on so
     killed after the seconds that its caller gives), `schedule-run.ts` and `fake-podman-program.ts` (a fixed number of
     looks).
   - `scripts/test/integration`: `watch-run.test.ts` (each command that it watches ends itself after 30 or 60 s at the
-    latest, the processes they leave are `sleep 30`, its stand-in for a tool that does not answer is `sleep 600`, its
-    test file that hangs while imported gives up after 20 s, its slow reader starts after 1.5 s, and the reader that a
-    signal must not wait for starts after 30 s).
+    latest, the processes they leave are `sleep 30` or two loops of 1000 rounds of 20 ms, its stand-in for a tool that
+    does not answer is `sleep 600`, its test file that hangs while imported gives up after 20 s, its slow reader starts
+    after 1.5 s, and the reader that a signal must not wait for starts after 30 s).
   - This list is not complete. To find the others:
     `grep -rnE "setTimeout|SIGKILL|Date\.now|performance\.now|waitFor|poll|sleep|timeout" packages/*/test scripts/test`,
     then read each hit.

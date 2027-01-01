@@ -51,8 +51,9 @@ for (const file of [...walk(join(root, "packages")), ...walk(join(root, "scripts
     try {
       literals = testLiterals(text, rel);
     } catch (error) {
-      const line = (error as { readonly lineNumber?: unknown }).lineNumber;
-      const at = typeof line === "number" ? `:${String(line)}` : "";
+      // Its own line number also counts U+2028, U+2029 and a lone CR; every other line said here counts "\n" only.
+      const index = (error as { readonly index?: unknown }).index;
+      const at = typeof index === "number" ? `:${String(text.slice(0, index).split("\n").length)}` : "";
       problems.push(`cannot be parsed, so its tests cannot be checked: ${rel}${at}: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
