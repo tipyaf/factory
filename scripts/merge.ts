@@ -23,7 +23,8 @@
  * zero alerts, and refs/pull/<n>/merge has no analysis); no proof that the macOS tests passed on that head.
  * Whether it is one comes from `fx check scope` with the table and the kernel of main, asked on the result of the merge
  * (docs/kernel/code-quality.md); without a clear answer it is one.
- * A command that gives no answer is a refusal, never a pass.
+ * A command that gives no answer is a refusal, never a pass. What GitHub says of the pull request, its checks and its
+ * alerts is read once the scan has ended.
  *
  * A change of the SAST rules or of the pin of Opengrep that changes what is found carries its change of
  * `.factory/security/sast-baseline.yaml`, so that the commit's own `check sast` (preflight, box, the exception
@@ -434,17 +435,17 @@ function parsePull(answer: Answer): PullFacts | undefined {
 
 /** Everything the merge rule reads. */
 async function readFacts({ pull, sha, log }: Options, clone: string, folders: readonly string[]): Promise<MergeFacts> {
-  const [view, list, recordsCheck, alerts] = await Promise.all([
+  const recordsCheck = await run("bash", [join(HERE, "check-records.sh"), pull]);
+  const { status, kind, sast, reviewGate } = await judgeMerge(clone, pull, sha); // after check-records.sh: both fetch in the same clone
+  // GitHub is asked after the scan, which is long: a check may have turned red, or main moved, meanwhile.
+  const [view, list, alerts, compare] = await Promise.all([
     run("gh", ["pr", "view", pull, "--repo", REPO, "--json", "headRefOid,state,isDraft,baseRefName,mergeable,changedFiles,statusCheckRollup"]),
     run("gh", ["api", "--paginate", `repos/${REPO}/pulls/${pull}/files?per_page=100`, "-q", ".[] | .filename, (.previous_filename // empty)"]),
-    run("bash", [join(HERE, "check-records.sh"), pull]),
     openAlerts(pull, sha),
+    run("gh", ["api", `repos/${REPO}/compare/main...${sha}`, "-q", ".behind_by"]),
   ]);
   const pr = parsePull(view);
   const files = list.ok ? list.out.split("\n").filter((line) => line !== "") : undefined;
-  const { status, kind, sast, reviewGate } = await judgeMerge(clone, pull, sha); // after check-records.sh: both fetch in the same clone
-  // Asked after the scan, which is long: main may have moved meanwhile.
-  const compare = await run("gh", ["api", `repos/${REPO}/compare/main...${sha}`, "-q", ".behind_by"]);
   const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
   const gate = (await notMain(clone, HERE)) ?? true; // after the fetch of judgeMerge: main is the one just fetched
   const { proof, partial } = findProof(sha, log, folders);

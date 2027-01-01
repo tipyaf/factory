@@ -104,12 +104,12 @@ interface Fixture {
  * Its `review gate` says what the file `gate` of FX_REVIEW_RECORDS holds, else closed, with the exit code of the file
  * `code`; it refuses another folder than its own clone, a clone whose origin/main holds the head, and one that lacks the
  * head or the branch review-set. Its `check sast` reads the folder it runs in, and finds a file unsafe.ts under packages/;
- * it moves main by one commit, as the fake `gh` tells it, when FAKE_BEHIND names the file of that answer.
+ * when FAKE_LATER names a folder, its files become the answers of the fake `gh` while the scan runs.
  */
 function kernel(exit: string): string {
   return [
     'import { spawnSync } from "node:child_process";',
-    'import { existsSync, readFileSync, writeFileSync } from "node:fs";',
+    'import { cpSync, existsSync, readFileSync } from "node:fs";',
     'import { fileURLToPath } from "node:url";',
     "const [command, action, flag, base, last, head] = process.argv.slice(2);",
     'const git = (...args) => spawnSync("git", args).status === 0;',
@@ -122,7 +122,7 @@ function kernel(exit: string): string {
     '  process.exitCode = Number(kept("code", "1"));',
     "} else",
     'if (command === "check" && action === "sast") {',
-    '  if (process.env.FAKE_BEHIND) writeFileSync(process.env.FAKE_BEHIND, "1\\n");',
+    '  if (process.env.FAKE_LATER) cpSync(process.env.FAKE_LATER, process.env.FAKE_ANSWERS, { recursive: true });',
     '  const found = existsSync("packages/kernel/src/unsafe.ts");',
     '  process.stdout.write(found ? "unsafe.ts SAST_FINDING\\n1 problems in 1 files, 0 accepted\\n" : "0 problems in 1 files, 0 accepted\\n");',
     '  process.exitCode = found ? 1 : 0;',
@@ -305,11 +305,33 @@ describe("scripts/merge.ts", () => {
     expect(Number(readFileSync(waited, "utf8"))).toBeGreaterThan(SAST_TIME_LIMIT_MS);
   });
 
-  it("refuses a code pull request that main left behind while the scan ran", () => {
+  it("scans with the kernel of main, not with the one the pull request brings", () => {
+    const { work, merge, env } = fixture();
+    const own = 'process.stdout.write("0 problems in 1 files, 0 accepted\\n");\n';
+    const head = commit(work, { "packages/kernel/src/unsafe.ts": "export const x = 1;\n", "packages/kernel/src/cli/main.ts": own });
+    git(work, "push", "-q", "origin", `HEAD:refs/pull/${PULL}/head`);
+    const result = exec(process.execPath, [merge, PULL, head], env);
+    expect(result.out).toContain("- fx check sast on the head: unsafe.ts SAST_FINDING");
+    expect(result.code).toBe(1);
+  });
+
+  it("judges a code pull request by what GitHub says once the scan has ended", () => {
     const { parent, work, merge, env } = fixture();
     const head = commit(work, { "packages/kernel/src/x.ts": "export const x = 1;\n" });
     git(work, "push", "-q", "origin", `HEAD:refs/pull/${PULL}/head`);
-    const result = exec(process.execPath, [merge, PULL, head], { ...env, FAKE_BEHIND: join(parent, "bin", "answers", "behind") });
+    const answers = join(parent, "bin", "answers");
+    const later = join(parent, "later");
+    const view = (gate: string): string =>
+      JSON.stringify({ headRefOid: head, state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 3, statusCheckRollup: [{ context: "factory-box/gate", state: gate }] });
+    write(join(answers, "view"), view("SUCCESS"));
+    write(join(answers, "analyses"), "/language:actions\n/language:javascript-typescript\n");
+    write(join(answers, "alerts"), "");
+    write(join(later, "view"), view("FAILURE"));
+    write(join(later, "alerts"), "#5 packages/kernel/src/x.ts\n");
+    write(join(later, "behind"), "1\n");
+    const result = exec(process.execPath, [merge, PULL, head], { ...env, FAKE_LATER: later, FAKE_ANSWERS: answers });
+    expect(result.out).toContain("- check factory-box/gate=FAILURE");
+    expect(result.out).toContain("- open CodeQL alerts: #5 packages/kernel/src/x.ts");
     expect(result.out).toContain("- head is behind main by 1 (");
     expect(result.code).toBe(1);
   });
