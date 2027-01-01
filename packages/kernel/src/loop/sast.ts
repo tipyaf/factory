@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { access, copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import {
@@ -71,6 +71,14 @@ async function gitList(root: string, deadline: number): Promise<string | undefin
   );
 }
 
+/** The files that have a value of `working-tree-encoding`, UTF-8 too: git may convert them on a checkout, and the scanner would read another text than the stored one. */
+async function convertedFiles(root: string, deadline: number): Promise<ReadonlySet<string>> {
+  const converted = [".", ":(exclude,attr:!working-tree-encoding)", ":(exclude,attr:-working-tree-encoding)"];
+  const listed = await git(["ls-files", "--deduplicate", "-z", "--", ...converted], root, {}, deadline);
+  if (listed.code !== 0) throw new Error(`git ls-files ended with code ${String(listed.code)}`);
+  return new Set(listed.stdout.split("\0"));
+}
+
 /** Whether `path` is a regular file under `root`, reached through no link. */
 async function regularFile(root: string, path: string): Promise<boolean> {
   const parts = path.split("/");
@@ -93,8 +101,12 @@ async function listTargets(input: SastInput, deadline: number): Promise<{ target
   if (Date.now() >= deadline) return { problems: [TIMEOUT] };
   const read = sastList(given, listed);
   if ("problem" in read) return { problems: [read.problem] };
+  const converted = listed === undefined ? new Set<string>() : await convertedFiles(input.root, deadline).catch(() => undefined);
+  if (Date.now() >= deadline) return { problems: [TIMEOUT] };
+  if (converted === undefined) return { problems: [sastListFailed("git cannot tell which files it converts to another encoding")] };
   const unusable: Problem[] = [];
   for (const path of read.targets) {
+    if (converted.has(path)) unusable.push(sastListFailed("a listed file has the attribute working-tree-encoding, with which git converts a text on a checkout, so its stored text may not be the one scanned", path));
     if (!(await regularFile(input.root, path))) unusable.push(sastListFailed("a listed file is not a regular file on disk", path));
   }
   return unusable.length > 0 ? { problems: unusable } : { targets: read.targets };
@@ -210,7 +222,11 @@ export async function runSast(input: SastInput): Promise<SastRun> {
     async (folder) => {
       for (const path of targets) {
         await mkdir(dirname(join(folder, path)), { recursive: true });
-        await copyFile(join(input.root, path), join(folder, path)).catch(() => uncopied.push(sastListFailed("a listed file cannot be copied", path)));
+        const bytes = await readFile(join(input.root, path)).catch(() => undefined);
+        if (bytes === undefined) uncopied.push(sastListFailed("a listed file cannot be copied", path));
+        // UTF-16, which a compiler reads and the scanner does not, puts one beside each character of code.
+        else if (bytes.includes(0)) uncopied.push(sastListFailed("a listed file holds a NUL byte, as UTF-16 text does, so the scanner cannot read it", path));
+        else await writeFile(join(folder, path), bytes);
       }
     },
     async (folder) => {
