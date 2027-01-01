@@ -1,0 +1,4 @@
+{"at":"2027-01-01T17:04:10.514Z","level":"L1","target":"REQ-095/S-1","step":"red","ok":true,"wall_ms":419115,"asleep_ms":0,"agents_ms":303562,"checks_ms":105647}
+{"at":"2027-01-01T17:19:22.252Z","level":"L1","target":"REQ-095/S-1","step":"green","ok":true,"wall_ms":911733,"asleep_ms":0,"agents_ms":186216,"checks_ms":716205}
+{"at":"2027-01-01T17:24:02.978Z","level":"L1","target":"REQ-095/S-1","step":"review","ok":true,"wall_ms":280725,"asleep_ms":0,"agents_ms":279294,"checks_ms":772}
+{"at":"2027-01-01T17:43:16.854Z","level":"L1","target":"REQ-095/S-1","step":"fix","ok":true,"wall_ms":1153798,"asleep_ms":0,"agents_ms":138478,"checks_ms":1002605}
