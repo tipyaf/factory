@@ -127,6 +127,30 @@ function maskStrings(source: string, codeOnly = false, templates?: Map<number, n
   return out.join("");
 }
 
+/** A string, a regex, a text of JSX (`text`), a part of a template literal with its backtick or brace, or a comment. */
+export interface Literal {
+  readonly kind: "text" | "template" | "comment";
+  readonly start: number;
+  readonly end: number;
+}
+
+/** `maskStrings` for a file whose literals a parser gave, in order: nothing is guessed. */
+function maskLiterals(source: string, literals: readonly Literal[], codeOnly: boolean, templates?: Map<number, number>): string {
+  const out: string[] = [];
+  const opened: number[] = [];
+  let from = 0;
+  for (const { kind, start, end } of literals) {
+    const text = source.slice(start, end);
+    out.push(source.slice(from, start), kind === "comment" && !codeOnly ? text : text.replace(/[^\n]/g, " "));
+    from = end;
+    if (kind !== "template") continue;
+    if (text.startsWith("`")) opened.push(start);
+    if (text.endsWith("`")) templates?.set(opened.pop() ?? start, end);
+  }
+  out.push(source.slice(from));
+  return out.join("");
+}
+
 /** The folder agents cannot write: a platform block there runs on a platform we run. */
 const HOST_TEST_FOLDER = "packages/kernel/test/integration/host/";
 const CHAINED_ON_NEXT_LINE = /^\s*\.(?:only|skip|todo|skipIf|runIf)\b/;
@@ -148,7 +172,10 @@ const TEST_NAMES = ["it", "test", "describe", "suite"] as const;
 const HOOK_NAMES = ["beforeEach", "afterEach", "beforeAll", "afterAll", "aroundEach", "aroundAll"];
 /** Also reached through the context of a test, so after a dot. */
 const TEST_HOOK_NAMES = ["onTestFinished", "onTestFailed"];
-const CHAINED_NAME = /^\s*\.\s*[\w$]+/;
+const CHAINED_NAME = /^\s*\??\.\s*([\w$]+)/;
+/** What may stand before the parenthesis of a call or the dot of a member: `it!(…)`, `it!.only`, `it?.(…)`. */
+const ASSERTED = /^(?:[^\S\n]*!(?!=)|\s*\?\.(?=\s*[(<]))/;
+const MODIFIER = /^(?:only|skip|todo|skipIf|runIf)$/;
 /** The two keys of the Vitest settings, written with a value or in their short form (`{ testTimeout }`). */
 const CONFIG_LIMIT = /\b(?:testTimeout|hookTimeout)\s*:(?!\s*0\b)|(?<=[{,]\s*)(?:testTimeout|hookTimeout)(?=\s*[,}])/g;
 /** The same keys between quotes: read in the source, where the name is still there. */
@@ -214,9 +241,9 @@ interface Read {
   readonly namespace: string;
 }
 
-function read(source: string): Read {
+function read(source: string, literals?: readonly Literal[]): Read {
   const templates = new Map<number, number>();
-  const code = maskStrings(source, true, templates);
+  const code = literals === undefined ? maskStrings(source, true, templates) : maskLiterals(source, literals, true, templates);
   const names = new Set<string>(TEST_NAMES);
   for (const [, list = ""] of source.matchAll(VITEST_IMPORT)) {
     for (const [, alias = ""] of list.matchAll(/(?<![\w$])(?:it|test|describe|suite)\s+as\s+([\w$]+)/g)) names.add(alias);
@@ -245,15 +272,19 @@ function testCalls({ code, names, namespace }: Read): IterableIterator<RegExpExe
 
 /**
  * The call that runs the test or the hook named before `from`: the last one, after `.each(…)`, `.runIf(…)`, type
- * arguments, a table in a template and the like.
+ * arguments, a table in a template and the like. `modifiers` holds the index of each `.only` and the like that follows a
+ * first call, as in `it.extend({…}).only`.
  */
-function finalCall({ code, templates }: Read, from: number): readonly Argument[] {
+function finalCall({ code, templates }: Read, from: number): { readonly args: readonly Argument[]; readonly modifiers: readonly number[] } {
   let i = from;
-  let last: readonly Argument[] = [];
+  let last: readonly Argument[] | undefined;
+  const modifiers: number[] = [];
   for (;;) {
+    i += ASSERTED.exec(code.slice(i))?.[0].length ?? 0;
     const name = CHAINED_NAME.exec(code.slice(i));
     if (name !== null) {
       i += name[0].length;
+      if (last !== undefined && MODIFIER.test(name[1] ?? "")) modifiers.push(i - 1);
       continue;
     }
     const blank = code.slice(i).search(/\S/);
@@ -267,7 +298,7 @@ function finalCall({ code, templates }: Read, from: number): readonly Argument[]
       const { args, close } = argumentsAt(code, open);
       last = args;
       i = close + 1;
-    } else return last;
+    } else return { args: last ?? [], modifiers };
   }
 }
 
@@ -280,14 +311,15 @@ const lineNumbers = (source: string, found: readonly number[]): readonly number[
  * Line numbers (from 1) of focused, skipped and to-do tests in code outside string literals: a modifier anywhere in the
  * chain of the call, or a key of its options. In a test under `host/`, a `runIf` or `skipIf` whose whole argument is a
  * darwin or linux platform test is not reported. A test that skips itself while it runs is `runtimeSkipLines`.
- * It reads the text and does not parse it, so some forms are not seen. This list is not complete: options held in a
- * variable, a modifier written between brackets or held in a variable, or after `it!` or `it.extend({…})`, a test renamed
+ * `literals` is what a parser found in the file. Without it, strings and regex literals are told from the code by the
+ * characters before them, which may be wrong after some slashes (`1. / 2`, a regex after the `}` of a block on the same
+ * line): what follows may then not be seen.
+ * The rules read the text between the literals, so some forms are not seen. This list is not complete: options held in
+ * a variable, a modifier written between brackets or held in a variable, a test name between parentheses, a test renamed
  * by another module, or in the file otherwise than by `const name = test.extend(…)` or a static import of Vitest
- * (`const t = it`, `const { it: t } = …`), an early return. A slash is read as a regex literal or as a division by the
- * code before it: where that is wrong (`1. / 2`, `o.in / 2`, a regex after the `}` of a block on the same line), what
- * follows may not be seen.
+ * (`const t = it`, `const { it: t } = …`), an early return.
  */
-export function disabledTestLines(source: string, path?: string): readonly number[] {
+export function disabledTestLines(source: string, path?: string, literals?: readonly Literal[]): readonly number[] {
   const host = path?.startsWith(HOST_TEST_FOLDER) === true;
   const raw = source.split("\n");
   const readable = (masked: string): string[] =>
@@ -295,18 +327,20 @@ export function disabledTestLines(source: string, path?: string): readonly numbe
   const found: number[] = [];
   // Line by line with the comments kept, so that a test that is commented out is one.
   let start = 0;
-  readable(maskStrings(source)).forEach((line, index) => {
+  readable(literals === undefined ? maskStrings(source) : maskLiterals(source, literals, false)).forEach((line, index) => {
     if (DISABLED_TEST.test(line) || (host && CHAINED_ON_NEXT_LINE.test(line))) found.push(start);
     start += (raw[index] ?? "").length + 1;
   });
-  const file = read(source);
+  const file = read(source, literals);
   const chain = new RegExp(
-    `(?<![\\w$])(?:${file.names})(?:\\s*\\??\\.\\s*[\\w$]+)*?\\s*\\??\\.\\s*(?:only|skip|todo|skipIf|runIf)(?![\\w$])`,
+    `(?<![\\w$])(?:${file.names})(?:!?\\s*\\??\\.\\s*[\\w$]+)*?!?\\s*\\??\\.\\s*(?:only|skip|todo|skipIf|runIf)(?![\\w$])`,
     "g",
   );
   for (const match of readable(file.code).join("\n").matchAll(chain)) found.push(match.index + match[0].length - 1);
   for (const match of testCalls(file)) {
-    const options = finalCall(file, match.index + match[0].length)[1];
+    const { args, modifiers } = finalCall(file, match.index + match[0].length);
+    found.push(...modifiers);
+    const options = args[1];
     if (!isObject(options)) continue;
     const keys = [...options.code.matchAll(DISABLING_KEY), ...rawText(source, options).matchAll(QUOTED_DISABLING_KEY)];
     for (const key of keys) found.push(options.start + key.index);
@@ -319,12 +353,12 @@ export function disabledTestLines(source: string, path?: string): readonly numbe
  * `ctx["skip"]()`, `ctx.skip.call(ctx)`). A context can be handed to any function, so the text does not tell what `skip`
  * belongs to: `list.skip(3)`, `function skip() {}` and a method `{ skip() {} }` are reported too. A test or a suite
  * before the dot (`it.skip(…)`) is left to `disabledTestLines`. Some forms are not seen, for example a context member kept
- * under another name or passed as a value, a member name held in a variable, `(ctx.skip)()`, or what follows a slash read
- * wrong (see `disabledTestLines`).
+ * under another name or passed as a value, a member name held in a variable, `(ctx.skip)()`. `literals`: see
+ * `disabledTestLines`.
  */
-export function runtimeSkipLines(source: string): readonly number[] {
-  const file = read(source);
-  const onTest = new RegExp(`(?<![\\w$])(?:${file.names})(?:\\s*\\??\\.\\s*[\\w$]+)*\\s*\\??\\.\\s*$`);
+export function runtimeSkipLines(source: string, literals?: readonly Literal[]): readonly number[] {
+  const file = read(source, literals);
+  const onTest = new RegExp(`(?<![\\w$])(?:${file.names})(?:!?\\s*\\??\\.\\s*[\\w$]+)*!?\\s*\\??\\.\\s*$`);
   const dotted = [...file.code.matchAll(SKIP_CALL)]
     .map((match) => match.index)
     .filter((index) => !onTest.test(file.code.slice(0, index)));
@@ -340,13 +374,13 @@ export function runtimeSkipLines(source: string): readonly number[] {
  * other than 0, or a `testTimeout` or `hookTimeout` (ADR-0076). Text in strings and comments is not code.
  * It reads the text, so some forms are not seen. This list is not complete: a limit held in a variable that is not an
  * argument, a setting assigned (`config.testTimeout = 5`) or whose key stands between brackets, a test renamed by
- * another module, or in the file otherwise than by `const name = test.extend(…)` or a static import of Vitest, and what
- * follows a slash read wrong (see `disabledTestLines`).
+ * another module, or in the file otherwise than by `const name = test.extend(…)` or a static import of Vitest.
+ * `literals`: see `disabledTestLines`.
  * Shared options in the second place (`it("name", RETRY, run)`) or spread into the options are refused, whatever they
  * hold, and so is a key that stands alone between braces or commas, even where the code only reads it.
  */
-export function timeLimitLines(source: string): readonly number[] {
-  const file = read(source);
+export function timeLimitLines(source: string, literals?: readonly Literal[]): readonly number[] {
+  const file = read(source, literals);
   const found: number[] = [...file.code.matchAll(CONFIG_LIMIT)].map((match) => match.index);
   for (const match of source.matchAll(QUOTED_CONFIG_KEY)) {
     const colon = match.index + match[0].length - 1;
@@ -355,7 +389,7 @@ export function timeLimitLines(source: string): readonly number[] {
   }
   const written = (argument: Argument): number => argument.start + Math.max(0, source.slice(argument.start).search(/\S/));
   for (const match of testCalls(file)) {
-    const args = finalCall(file, match.index + match[0].length);
+    const { args } = finalCall(file, match.index + match[0].length);
     const hook = /^(?:before|after|around|onTest)/.test(match[1] ?? match[2] ?? "");
     const options = hook ? undefined : args[1];
     const object = isObject(options);

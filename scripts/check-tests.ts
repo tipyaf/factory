@@ -2,11 +2,13 @@
  * Runs before the test suite (TST-002, TST-003):
  * - a test file under a `src/` directory fails the run;
  * - a focused, skipped or placeholder test under `test/` fails the run;
- * - a time limit written on a test or a hook fails the run (ADR-0076).
+ * - a time limit written on a test or a hook fails the run (ADR-0076);
+ * - a file of code under `test/` that does not parse fails the run: nothing can be said of its tests.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { disabledTestLines, runtimeSkipLines, timeLimitLines } from "../packages/kernel/src/check/test-rules.ts";
+import { disabledTestLines, runtimeSkipLines, timeLimitLines, type Literal } from "../packages/kernel/src/check/test-rules.ts";
+import { testLiterals } from "./test-literals.ts";
 
 const root = process.cwd();
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -44,15 +46,22 @@ for (const file of [...walk(join(root, "packages")), ...walk(join(root, "scripts
   }
   if (parts.includes("test") && !parts.includes("fixtures")) {
     const text = readFileSync(file, "utf8");
+    let literals: readonly Literal[] | undefined;
+    try {
+      literals = testLiterals(text, rel);
+    } catch (error) {
+      problems.push(`cannot be parsed, so its tests cannot be checked: ${rel}: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
     const rows = text.split("\n");
     const reported = new Set<number>();
     const kept = KEPT_SKIPS[rel];
     let left = kept?.times ?? 0;
-    for (const line of runtimeSkipLines(text)) {
+    for (const line of runtimeSkipLines(text, literals)) {
       if (left > 0 && rows[line - 1]?.trim() === kept?.line) left -= 1;
       else reported.add(line);
     }
-    for (const line of disabledTestLines(text, rel)) {
+    for (const line of disabledTestLines(text, rel, literals)) {
       // A call chained on the next line is reported with the line that opens it.
       if (line > 1 && /^\s*\./.test(rows[line - 1] ?? "")) reported.add(line - 1);
       reported.add(line);
@@ -60,7 +69,7 @@ for (const file of [...walk(join(root, "packages")), ...walk(join(root, "scripts
     for (const line of [...reported].sort((a, b) => a - b)) {
       problems.push(`focused or skipped test: ${rel}:${String(line)}`);
     }
-    for (const line of timeLimitLines(text)) {
+    for (const line of timeLimitLines(text, literals)) {
       problems.push(`time limit on a test or a hook: ${rel}:${String(line)}: a run is stopped for a named cause, never for its duration (ADR-0076)`);
     }
   }
