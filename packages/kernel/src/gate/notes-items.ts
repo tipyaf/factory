@@ -55,7 +55,7 @@ function spacedSections(lines: readonly string[], bodyStart: number): string[] {
   return spaced;
 }
 
-/** `request.md` as the breakdown and plan verdicts read it: without what the kernel accepted from the writer. Pure. */
+/** `request.md` as the design, breakdown and plan verdicts read it: without what the kernel accepted from the writer. Pure. */
 export function requestAsJudged(requestText: string, accepted: Accepted): string {
   const read = parseSpecText(requestText);
   if (!read.ok) return requestText;
