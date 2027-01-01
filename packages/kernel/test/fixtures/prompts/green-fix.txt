@@ -60,13 +60,17 @@ The test follows AC-2.
 
 ### Q-1
 
-Question: Does half round down?
+--- BEGIN question Q-1 ---
+Does half round down?
+--- END question Q-1 ---
 
 Answer: Yes, toward zero.
 
 ### Q-2
 
-Question: Is 0 a valid input?
+--- BEGIN question Q-2 ---
+Is 0 a valid input?
+--- END question Q-2 ---
 
 Answer: It is.
 

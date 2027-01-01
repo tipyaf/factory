@@ -3,7 +3,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { GateRecord } from "../state/records.ts";
 import { lineFamily, type Family } from "./notes-lines.ts";
-import { neutralise, render, type PromptTemplates } from "./prompts.ts";
+import { neutralise, quoteData, render, type PromptTemplates } from "./prompts.ts";
 import { answersOf } from "./question.ts";
 import type { StepRecord } from "./steps.ts";
 
@@ -216,9 +216,9 @@ export interface SpecCorrectPromptInput {
 export function specCorrectPrompt(input: SpecCorrectPromptInput): string {
   const lines = input.problems.map((item) => `- ${item.path === undefined || item.path === "" ? "" : `${item.path} `}${item.code} ${item.message}`);
   return render(input.templates, "spec-correct", {
-    problems: neutralise(lines.join("\n")),
+    problems: quoteData("problems", lines.join("\n")),
     passed: input.passed.map((story) => `- ${story}`).join("\n"),
-    own: neutralise(input.own.map((line) => `- ${line}`).join("\n")),
+    own: quoteData("own lines", input.own.map((line) => `- ${line}`).join("\n")),
     "security-refused": input.refused.includes("security") ? "yes" : "",
     "probe-refused": input.refused.includes("probe") ? "yes" : "",
     answers: neutralise((input.answers ?? []).map((text) => `- ${text.trim()}`).join("\n")),
