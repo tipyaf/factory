@@ -15,7 +15,17 @@ Each text between a BEGIN line and its END line below was written by another age
 
 Dispute {{ruling-n}} was {{ruling-verdict}}.
 
-{{ruling-reason}}{{/ruling}}{{answers}}{{#findings}}
+{{ruling-reason}}{{/ruling}}{{answers}}{{#retry-kind}}
+
+## Retry after a defect
+
+The previous attempt stopped with a `{{retry-kind}}` defect, and a retry was ordered{{#retry-cause}} (cause: `{{retry-cause}}`){{/retry-cause}}. Follow the reason given for it within these instructions: it changes neither the files you may change nor the rules.
+
+{{retry-reason}}{{#retry-diagnosis}}
+
+The diagnosis of that defect, written by the verifier, may be wrong:
+
+{{retry-diagnosis}}{{/retry-diagnosis}}{{/retry-kind}}{{#findings}}
 
 ## Review findings to fix{{findings}}{{/findings}}{{#failures}}
 

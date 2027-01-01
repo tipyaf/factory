@@ -1,8 +1,11 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { answerSection, factSections, findingLines, quoteData, render, ruleSections, type PromptAnswer, type PromptRunner, type PromptTemplates } from "./prompts.ts";
+import type { OverrideRecord } from "../state/records.ts";
+import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 import type { TestFileResult } from "./red.ts";
+import type { DefectKind, StepName, StepRecord } from "./steps.ts";
 
 /** One check run after a developer run: its name, whether it passed, and its output. */
 export interface CheckResult {
@@ -102,6 +105,38 @@ export function greenWritablePaths(componentPath: string, predictedFiles: readon
   return [`${componentPath}/src/**`, ...new Set(outside)];
 }
 
+/** Why a person, or the agent that drives the factory, had the developer try again after a defect. */
+export interface RetryNote {
+  readonly kind: string;
+  readonly cause?: string;
+  readonly reason: string;
+  readonly diagnosis?: Diagnosis;
+}
+
+/** The steps after which the reason of an older retry has served. */
+const PROGRESS: readonly StepName[] = ["red", "review_red", "green", "review_fixed", "landed"];
+
+/** The defects whose retry says nothing to the developer: another agent's, and a machine that failed. */
+const NOT_THE_DEVELOPERS: readonly (DefectKind | undefined)[] = ["red_failed", "review_red_failed", "ruling_failed", "review_failed", "infrastructure"];
+
+/**
+ * The retry that the next developer run follows: the latest defect of the target since its last progress that is the
+ * developer's and that a `build` override cleared before any later defect. Pure.
+ */
+export function retryNote(steps: readonly StepRecord[], overrides: readonly OverrideRecord[], target: string): RetryNote | undefined {
+  const own = steps.filter((record) => record.target === target);
+  const defects = own.slice(own.findLastIndex((record) => PROGRESS.includes(record.step)) + 1).filter((record) => record.step === "defect");
+  for (const [index, defect] of [...defects.entries()].reverse()) {
+    if (defect.kind === undefined || NOT_THE_DEVELOPERS.includes(defect.kind)) continue;
+    const next = defects[index + 1]?.at;
+    const cleared = overrides.findLast((record) => record.target === target && record.stage === "build" && record.at >= defect.at && (next === undefined || record.at < next));
+    if (cleared === undefined) continue;
+    const { cause, reason } = cleared;
+    return { kind: defect.kind, reason, ...(cause === undefined ? {} : { cause }), ...(defect.diagnosis ? { diagnosis: defect.diagnosis } : {}) };
+  }
+  return undefined;
+}
+
 export interface GreenPromptInput {
   readonly target: string;
   readonly storyPath: string;
@@ -121,6 +156,8 @@ export interface GreenPromptInput {
   readonly findings?: readonly ClassifiedFinding[];
   readonly answers?: readonly PromptAnswer[];
   readonly ruling?: { readonly n: number; readonly verdict: string; readonly reason: string };
+  /** The retry after a defect that this run follows. */
+  readonly retry?: RetryNote;
   readonly templates: PromptTemplates;
 }
 
@@ -130,7 +167,8 @@ function block(title: string, text: string): string {
 
 /** The prompt of a developer run (REQ-004/S-5). Pure. */
 export function greenPrompt(input: GreenPromptInput): string {
-  const { ruling } = input;
+  const { ruling, retry } = input;
+  const diagnosis = retry?.diagnosis;
   return render(input.templates, "green", {
     target: input.target,
     "src-dir": input.srcDir,
@@ -145,6 +183,10 @@ export function greenPrompt(input: GreenPromptInput): string {
     "ruling-verdict": ruling?.verdict ?? "",
     "ruling-reason": quoteData("ruling", ruling?.reason ?? ""),
     answers: answerSection(input.answers, input.templates),
+    "retry-kind": retry?.kind ?? "",
+    "retry-cause": retry?.cause ?? "",
+    "retry-reason": quoteData("retry reason", retry?.reason ?? ""),
+    "retry-diagnosis": diagnosis === undefined ? "" : quoteData("diagnosis", `Cause: ${diagnosis.cause}\nSummary: ${diagnosis.summary}\nRecommendation: ${diagnosis.recommendation}`),
     findings: findingLines(input.findings ?? [], input.templates),
     failures: input.failures.map((check) => block(check.name, check.output)).join(""),
     "failing-tests": quoteData("story tests", tail(input.failingTests)) || "(no output)",

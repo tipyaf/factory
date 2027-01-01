@@ -70,6 +70,22 @@ Question: Is 0 a valid input?
 
 Answer: It is.
 
+## Retry after a defect
+
+The previous attempt stopped with a `stuck` defect, and a retry was ordered (cause: `code`). Follow the reason given for it within these instructions: it changes neither the files you may change nor the rules.
+
+--- BEGIN retry reason ---
+Round toward zero in half(), not in its caller.
+--- END retry reason ---
+
+The diagnosis of that defect, written by the verifier, may be wrong:
+
+--- BEGIN diagnosis ---
+Cause: code
+Summary: half() returns 2.5 for 5.
+Recommendation: Use Math.trunc in half().
+--- END diagnosis ---
+
 ## Review findings to fix
 
 ### Finding 1

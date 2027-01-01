@@ -5,9 +5,10 @@ import { gitOk } from "../git/git.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
+import { OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
-import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, ruleCommand, skippedField, skippedOf, skippedTestLines, storyTestsPass, withSkipped, type CheckResult } from "../story/green.ts";
+import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, retryNote, ruleCommand, skippedField, skippedOf, skippedTestLines, storyTestsPass, withSkipped, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
 import { isUnder, type LintMessage } from "../story/red.ts";
 import { recordMessage } from "../story/adopt.ts";
@@ -142,12 +143,14 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   }
   const paths = { ...(await protectTests(context)), writablePaths: developerWritablePaths(context) };
   const runners = await namedTestRunners(context);
-  const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
+  const steps = await readSteps(root);
+  const retry = retryNote(steps, parseJsonLines<OverrideRecord>((await nodeFs.readText(join(root, OVERRIDES_FILE))) ?? ""), target);
+  const latest = steps.findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
   const ruling = latest?.step === "ruling" && latest.n !== undefined && latest.verdict !== undefined ? { n: latest.n, verdict: latest.verdict, reason: latest.reason ?? "" } : undefined;
   const answers = await readAnswers(context);
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
-    const prompt = greenPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
+    const prompt = greenPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }), ...(retry === undefined ? {} : { retry }) });
     const before = await takeSnapshot(worktree);
     const run = await runOnStoryBranch(context, clock, runAgentWithRetry, { root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
