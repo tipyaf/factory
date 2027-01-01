@@ -105,10 +105,9 @@ describe("REQ-051 box recipe 4 (person-written host test)", () => {
     expect(install).toContain(`CONF="${conf}"`);
     const recipe = join(work, "recipe.sh");
     await writeFile(recipe, install);
-    // The lines of `box-status.sh` that print the versions, reading the temporary records. Their number is not checked here:
-    // without the line of the started version, the test must fail at its BOX_AHEAD assertion.
+    // The lines of `box-status.sh` that print the versions, reading the temporary records. Only they give the versions below:
+    // a line missing from the script makes the status unreadable.
     const lines = (await read("host/box-status.sh")).split("\n").filter((text) => text.startsWith('echo "recipe '));
-    expect(lines).not.toEqual([]);
     const statusLines = lines.map((line) => line.replace("/var/lib/factory-box", state)).join("\n");
     await writeFile(join(state, "recipe-version"), "4\n");
 
@@ -121,8 +120,8 @@ describe("REQ-051 box recipe 4 (person-written host test)", () => {
         return Promise.resolve({ code: 0, stdout: "", stderr: "" });
       }
       const printed = spawnSync("bash", ["-c", statusLines], { encoding: "utf8" }).stdout;
-      // The first line of a label wins: the real ones stand before those of the healthy text.
-      return Promise.resolve({ code: 0, stdout: `${printed}${statusAt("4")}`, stderr: "" });
+      const others = statusAt("4").split("\n").filter((line) => !line.startsWith("recipe ")).join("\n");
+      return Promise.resolve({ code: 0, stdout: `${printed}${others}`, stderr: "" });
     };
     const { deps } = fakeBoxDeps(await boxDirAt(4), { change: { run } });
     for (let round = 0; round < 2; round += 1) {

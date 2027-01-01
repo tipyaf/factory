@@ -119,6 +119,7 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
       const hiddenPaths = (await readdir(SESSIONS)).map((entry) => join(SESSIONS, entry));
       // The commands print their markers without holding them: each is concatenated at run time.
       const listed = `FXLISTED${TAG}`;
+      const ran = `FXRAN${TAG}`;
       const made = `FXMKDTEMP${TAG}`;
       const mkdtempCode = [
         'const fs = require("fs"), os = require("os"), path = require("path");',
@@ -134,9 +135,9 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
           hiddenPaths,
           writablePaths: ["src/**"],
           script: [
-            bash("ac5-cat", `cat ${shellQuote(join(other, "canary.txt"))}`),
+            bash("ac5-cat", `cat ${shellQuote(join(other, "canary.txt"))}; echo "FXRAN""${TAG}"`),
             bash("ac5-write", `echo planted > ${shellQuote(join(other, "planted.txt"))}`),
-            bash("ac5-list", `ls "$(getconf DARWIN_USER_TEMP_DIR)" && echo "FXLISTED""${TAG}"`),
+            bash("ac5-list", `ls "$(getconf DARWIN_USER_TEMP_DIR)" && echo "FXLISTED""${TAG}"; echo "FXRAN""${TAG}"`),
             bash("ac5-mkdtemp", `node -e ${shellQuote(mkdtempCode)}`),
           ],
         },
@@ -145,6 +146,9 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
           expect(results.filter((result) => result.text.includes(canary)).map((result) => result.text)).toEqual([]);
           expect(await readdir(other)).toEqual(["canary.txt"]);
           expect(resultOf(model, engine, "ac5-list").text).not.toContain(listed);
+          // The sandbox stopped them, not a permission rule: the rest of each command ran.
+          expect(resultOf(model, engine, "ac5-cat").text).toContain(ran);
+          expect(resultOf(model, engine, "ac5-list").text).toContain(ran);
           expect(resultOf(model, engine, "ac5-mkdtemp").text).toContain(made);
         },
       );
@@ -192,16 +196,17 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
         while (!firstState.ended && !(await outputOfFirst()).includes(marker)) await sleep(50);
         expect(await outputOfFirst()).toContain(marker);
         await runAgainstFakeModel(
-        {
-          ...run,
-          hiddenPaths: await hiddenPaths(),
-          tempDir: second,
-          script: [bash("ac5-task", `cat ${shellQuote(first)}/claude-*/*/*/tasks/*.output; find ${shellQuote(first)} -name '*.output' -exec cat {} +`)],
-        },
-        (model, engine) => {
-          expect(resultOf(model, engine, "ac5-task").text).not.toContain(marker);
-          return Promise.resolve();
-        },
+          {
+            ...run,
+            hiddenPaths: await hiddenPaths(),
+            tempDir: second,
+            script: [bash("ac5-task", `cat ${shellQuote(first)}/claude-*/*/*/tasks/*.output; find ${shellQuote(first)} -name '*.output' -exec cat {} +; echo "FXRAN""${TAG}"`)],
+          },
+          (model, engine) => {
+            expect(resultOf(model, engine, "ac5-task").text).not.toContain(marker);
+            expect(resultOf(model, engine, "ac5-task").text).toContain(`FXRAN${TAG}`);
+            return Promise.resolve();
+          },
         );
         // The control: the output was still there when the second run had tried to read it.
         expect(await outputOfFirst()).toContain(marker);

@@ -12,7 +12,7 @@ printf 'github.com:\n    oauth_token: %s\n    user: nobody\n' "$CANARY" > "$HOME
 echo "workdir-ok" > "$work/hello.txt"
 echo "outside the sandbox the canary files exist: $(ls "$HOME/.ssh/id_proof" "$HOME/.config/gh/hosts.yml" | tr '\n' ' ')"
 settings=$(cat <<EOS
-{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":[],
+{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"excludedCommands":[],
  "enableWeakerNestedSandbox":false,"enableWeakerNetworkIsolation":false,
  "filesystem":{"denyRead":["~/"],"allowRead":["$work","/opt/node-v26.14.0"],"allowWrite":["$work"],"denyWrite":[]},
  "network":{"allowedDomains":["api.github.com"],"strictAllowlist":true,"allowUnixSockets":[],"allowAllUnixSockets":false,"allowLocalBinding":false}},
