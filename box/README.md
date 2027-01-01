@@ -6,9 +6,9 @@ The recipe of the factory box (ADR-0071): a Linux machine (Ubuntu 24.04) where t
 |---|---|
 | `versions.env` | Pinned versions and SHA-256 of Node, pnpm, Claude Code, gitleaks, Opengrep; `RECIPE_VERSION` (bump on any change) |
 | `install.sh` | The recipe. Runs as root in the box, every boot; idempotent. Packages, toolchain, user `dev` without sudo, SSH key only, AppArmor profile for bubblewrap, nftables firewall (wall 1) |
-| `lima/factory.yaml` | Lima template: 6 CPU, 8 GB, 30 GB, no host mounts, Ubuntu image pinned by SHA-256 |
+| `lima/factory.yaml` | Lima template: 6 CPU, 10 GB, 30 GB, no host mounts, Ubuntu image pinned by SHA-256 |
 | `host/box-up.sh` | On the Mac or Linux host: create or update the VM and apply the recipe (`versions.env` + `reach.list` + `install.sh`); options `--with-ollama`, `--forward-agent` (off by default), `--with-openrouter` (blocked), `--status-token <file>` or `-` (install the CI status token, encrypted to the box's inbox key; `--new-inbox-key` only after a box rebuild) |
-| `host/box-status.sh` | Recipe version, firewall, node, Claude Code, bubblewrap probe, sudo check, Ollama and OpenRouter reachability |
+| `host/box-status.sh` | Recipe version (the last one that finished, and the last one that started), firewall, node, Claude Code, bubblewrap probe, sudo check, Ollama and OpenRouter reachability |
 | `host/box-secret.sh` | **Blocked for every name** (exit 3): the box stores no general secret; the one exception is the CI status token, which only `host/box-up.sh --status-token` installs (root-owned, read by the CI runner user `ci`; REQ-048) |
 | `host/box-ci.sh` | On the host: queue a box CI run for a commit sha (REQ-048). In the box, `/var/lib/factory-ci-results/<sha>.jsonl` holds its record and `<sha>.<check>.log` the failing lines and last lines of each command of `checks` that did not pass (readable by `dev`, never posted to GitHub). These commands run with a umask of 022, as in hosted CI, not the service's 0077 |
 | `checks.yaml` | The checks `fx box ci` runs, in order, and the branch prefixes it checks; read from `main` only (REQ-048) |
