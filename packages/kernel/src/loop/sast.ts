@@ -71,7 +71,7 @@ async function gitList(root: string, deadline: number): Promise<string | undefin
   );
 }
 
-/** The files whose encoding git converts on a checkout: the scanner would read another text than the stored one. None when git cannot list. */
+/** The files that have a value of `working-tree-encoding`, UTF-8 too: git may convert them on a checkout, and the scanner would read another text than the stored one. */
 async function convertedFiles(root: string, deadline: number): Promise<ReadonlySet<string>> {
   const converted = [".", ":(exclude,attr:!working-tree-encoding)", ":(exclude,attr:-working-tree-encoding)"];
   const listed = await git(["ls-files", "--deduplicate", "-z", "--", ...converted], root, {}, deadline);
@@ -106,7 +106,7 @@ async function listTargets(input: SastInput, deadline: number): Promise<{ target
   if (converted === undefined) return { problems: [sastListFailed("git cannot tell which files it converts to another encoding")] };
   const unusable: Problem[] = [];
   for (const path of read.targets) {
-    if (converted.has(path)) unusable.push(sastListFailed("git converts the encoding of a listed file (working-tree-encoding), so its stored text would not be scanned", path));
+    if (converted.has(path)) unusable.push(sastListFailed("a listed file has the attribute working-tree-encoding, with which git converts a text on a checkout, so its stored text may not be the one scanned", path));
     if (!(await regularFile(input.root, path))) unusable.push(sastListFailed("a listed file is not a regular file on disk", path));
   }
   return unusable.length > 0 ? { problems: unusable } : { targets: read.targets };

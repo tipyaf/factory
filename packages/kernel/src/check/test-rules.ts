@@ -317,10 +317,12 @@ const lineNumbers = (source: string, found: readonly number[]): readonly number[
  * Line numbers (from 1) of focused, skipped and to-do tests in code outside string literals: a modifier anywhere in the
  * chain of the call, or a key of its options. In a test under `host/`, a `runIf` or `skipIf` whose whole argument is a
  * darwin or linux platform test is not reported. A test that skips itself while it runs is `runtimeSkipLines`.
- * It reads the text, so some forms are not seen: options held in a variable, a modifier written between brackets or
- * held in a variable, a test renamed by another module, or in the file otherwise than by `const name = test.extend(…)`
- * or a static import of Vitest (`const t = it`, `const { it: t } = …`), an early return, what follows a quote in the text
- * of a JSX element.
+ * It reads the text and does not parse it. A slash is told from a regex literal by the code before it, so it may be read
+ * wrong after the `}` of a block in a `case`, of a type or of a block followed by `!`, or after a JSX element; a quote or
+ * a backtick there can then hide what follows. Some other forms are not seen: a test name between parentheses, options
+ * held in a variable, a modifier written between brackets or held in a variable, a test renamed by another module, or in
+ * the file otherwise than by `const name = test.extend(…)` or a static import of Vitest (`const t = it`,
+ * `const { it: t } = …`), an early return, what follows a quote in the text of a JSX element.
  */
 export function disabledTestLines(source: string, path?: string): readonly number[] {
   const host = path?.startsWith(HOST_TEST_FOLDER) === true;
