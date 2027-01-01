@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { discardLeftovers, keepAndDiscard, takeBackCommit } from "../../../src/loop/discard.ts";
@@ -241,6 +241,51 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
       const held = await git(["ls-tree", "-r", "--name-only", "-z", discarded?.kept ?? ""], repo.root);
       expect(held.split("\0").filter((path) => path.endsWith("mine.txt"))).toHaveLength(2);
       expect(await git(["ls-files", "--deleted"], worktree)).toBe("");
+    });
+  });
+
+  it("a discard leaves every tracked file, whatever the case and the form of its name on the disk, and its copy holds only what changed", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      const staged = "drafts/e\u0301bauche.txt";
+      await put(worktree, ".gitignore", "drafts/\n");
+      // Where the disk takes them for one, both folders are one.
+      const files = { "Re\u0301p/a.md": "a\n", "re\u0301p/c.md": "c\n", "re\u0301sume\u0301.md": "summary\n" };
+      for (const [path, text] of Object.entries(files)) {
+        await put(worktree, path, text);
+        const blob = await git(["hash-object", "-w", "--", path], worktree);
+        await git(["-c", "core.precomposeunicode=false", "update-index", "--add", "--cacheinfo", `100644,${blob.trim()},${path}`], worktree);
+      }
+      await git(["add", ".gitignore"], worktree);
+      await git(["commit", "-q", "-m", "decomposed names"], worktree);
+      const clean = async (): Promise<void> => {
+        for (const [path, text] of Object.entries(files)) expect(await textOf(join(worktree, path))).toBe(text);
+        expect(await git(["status", "--porcelain", "-uno"], worktree)).toBe("");
+        expect(await keepAndDiscard(repo.context, clock(), "start")).toBeUndefined();
+      };
+      const changes = async (kept: string | undefined): Promise<string[]> => (await git(["diff-tree", "-r", "--name-only", "--no-renames", "-z", `${kept ?? "no copy"}^`, kept ?? ""], repo.root)).split("\0").filter((path) => path !== "");
+
+      await put(worktree, "mine.txt", "mine\n");
+      const added = await keepAndDiscard(repo.context, clock(), "start");
+      expect([added?.paths, await changes(added?.kept)]).toEqual([["mine.txt"], ["mine.txt"]]);
+      await clean();
+
+      // The same file under another case; on Linux a removed file and a new one.
+      await rename(join(worktree, "re\u0301sume\u0301.md"), join(worktree, "Re\u0301sume\u0301.md"));
+      await put(worktree, "re\u0301p/c.md", "changed\n");
+      const changed = await keepAndDiscard(repo.context, clock(), "start");
+      // By its object: on macOS git composes the letters of its arguments too.
+      const entry = (await git(["ls-tree", "-r", "-z", changed?.kept ?? ""], repo.root)).split("\0").find((line) => line.endsWith("\tre\u0301p/c.md"));
+      expect(await git(["cat-file", "blob", entry?.split(/\s/)[2] ?? "no entry"], repo.root)).toBe("changed");
+      await clean();
+
+      // An ignored file that is staged: the reset removes it.
+      await put(worktree, staged, "draft\n");
+      await git(["-c", "core.precomposeunicode=false", "add", "-f", "--", staged], worktree);
+      const held = await changes((await keepAndDiscard(repo.context, clock(), "start"))?.kept);
+      expect(held.map((path) => path.normalize("NFD"))).toEqual([staged]);
+      expect(await textOf(join(worktree, staged))).toBeUndefined();
+      await clean();
     });
   });
 

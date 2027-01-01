@@ -2,6 +2,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { fingerprintText } from "../gate/fingerprint.ts";
 import { git, gitFailure, gitOk } from "../git/git.ts";
+import { foldedName } from "../story/steps.ts";
 import { entriesInside } from "./inside.ts";
 
 /** The entries git lists, each ended by a NUL: a name may start or end with a space. */
@@ -26,19 +27,21 @@ export async function changedFiles(worktree: string, options: { readonly renames
 
 /**
  * Those of `paths` that are a tracked file under another spelling. On macOS git composes the letters of a name that it
- * reads from the disk: it shows a tracked file whose name has a decomposed letter as a new one, and its clean deletes it.
- * The disk decides: where the two spellings are two files, neither is the other.
+ * reads from the disk: it shows a tracked file whose name has a decomposed letter as a new one. The disk decides: where the
+ * two spellings are two files, neither is the other. A file with hard links is never one of them, since two names can be
+ * one file there. So nothing may be lost for a name that is missing here. `env` can name another index.
  */
-export async function trackedOtherwise(worktree: string, paths: readonly string[]): Promise<Set<string>> {
-  const tracked = await listed(["ls-files", "--cached", "-z"], worktree);
+export async function trackedOtherwise(worktree: string, paths: readonly string[], env: Readonly<Record<string, string>> = {}): Promise<Set<string>> {
+  if (paths.length === 0) return new Set();
+  const tracked = await listed(["ls-files", "--cached", "-z"], worktree, env);
   const names = new Set(tracked);
-  const spelled = new Map(tracked.map((path) => [path.normalize("NFC"), path]));
+  const spelled = new Map(tracked.map((path) => [foldedName(path), path]));
   const same = new Set<string>();
   for (const path of paths) {
-    const other = spelled.get(path.normalize("NFC"));
+    const other = spelled.get(foldedName(path));
     if (other === undefined || names.has(path)) continue;
     const [one, two] = await Promise.all([path, other].map((name) => lstat(join(worktree, name), { bigint: true }).catch(() => undefined)));
-    if (one !== undefined && one.ino === two?.ino && one.dev === two.dev) same.add(path);
+    if (one?.nlink === 1n && one.ino === two?.ino && one.dev === two.dev) same.add(path);
   }
   return same;
 }

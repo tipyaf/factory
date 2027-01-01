@@ -162,12 +162,19 @@ export function foldersOf(path: string): string[] {
 }
 
 /**
+ * One text for all the names that some disk takes for one, by their case or form: on APFS, lower then upper case misses no
+ * pair of characters, while each alone does (`ß` and `SS`, `θ` and `ϴ`). Pure.
+ */
+export function foldedName(path: string): string {
+  return path.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD");
+}
+
+/**
  * Says whether a file is at, below or in place of a folder of one of `paths`: git removes it to put that path back. Paths
- * have one character for each byte. Two names that some disk takes for one, by their case or form, are one here: on APFS,
- * lower then upper case misses no pair of characters, while each alone does (`ß` and `SS`, `θ` and `ϴ`). Pure.
+ * have one character for each byte. Two names that some disk takes for one are one here. Pure.
  */
 export function inTheWayOf(paths: readonly string[]): (path: string) => boolean {
-  const folded = (path: string): string => Buffer.from(path, "latin1").toString("utf8").normalize("NFD").toLowerCase().toUpperCase().normalize("NFD");
+  const folded = (path: string): string => foldedName(Buffer.from(path, "latin1").toString("utf8"));
   const back = new Set(paths.map(folded));
   const above = new Set([...back].flatMap(foldersOf));
   return (path) => {

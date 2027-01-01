@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, gitFailure, gitOk, type GitResult } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
-import { asideFolder, COPY_EMAIL, DISCARD_REASONS, expiredCopies, foldersOf, inTheWayOf, keptFolder, keptRef, type CopyTime } from "../story/steps.ts";
+import { asideFolder, COPY_EMAIL, DISCARD_REASONS, expiredCopies, foldedName, foldersOf, inTheWayOf, keptFolder, keptRef, type CopyTime } from "../story/steps.ts";
 import { clearHandoff, moveInside, removeInside } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -28,6 +28,14 @@ export const asBytes = (path: string): string => Buffer.from(path, "utf8").toStr
 
 /** The paths git lists, one character for each byte of a name: a name need not be UTF-8 text. */
 const listedBytes = (args: readonly string[], worktree: string, env?: Readonly<Record<string, string>>): Promise<string[]> => listed(args, worktree, env, "latin1");
+
+const folded = (path: string): string => foldedName(asText(path));
+
+/** Those of `paths` that are no tracked file of the index of `env` under another spelling; as `listedBytes` gives them. */
+async function newIn(worktree: string, paths: readonly string[], env: Readonly<Record<string, string>>): Promise<string[]> {
+  const same = await trackedOtherwise(worktree, paths.map(asText), env);
+  return paths.filter((path) => !same.has(asText(path)));
+}
 
 /** A copy of changed files on a local ref. */
 export interface Copy {
@@ -93,14 +101,14 @@ export async function copyWorktree(context: StoryContext, at: string, time: Copy
     return await withCopyIndex(context, "HEAD", async (index) => {
       const tracked = await listedBytes(["status", "--porcelain=v1", "-uno", "--no-renames", "-z"], worktree, index.env);
       const gone = tracked.filter((entry) => entry[1] === "D").map((entry) => entry.slice(3));
-      const known = new Set(await listedBytes(["ls-files", "--others", "--exclude-standard", "-z"], worktree, index.env));
-      for (const path of await listedBytes(["ls-files", "--cached", "-z"], worktree)) known.add(path);
+      // Folded: git can show a staged file under another spelling.
+      const known = new Set([...(await listedBytes(["ls-files", "--others", "--exclude-standard", "-z"], worktree, index.env)), ...(await listedBytes(["ls-files", "--cached", "-z"], worktree))].map(folded));
       const replaced = inTheWayOf([...gone, ...restored.map(asBytes)]);
-      const others = (await listedBytes(["ls-files", "--others", "-z"], worktree, index.env)).filter((path) => known.has(path) || replaced(path));
+      const others = (await listedBytes(["ls-files", "--others", "-z"], worktree, index.env)).filter((path) => known.has(folded(path)) || replaced(path));
       // A sparse worktree leaves files out: they are not on the disk, yet nobody deleted them.
       const leftOut = new Set((await listedBytes(["ls-files", "-t", "--cached", "-z"], worktree)).filter((entry) => entry.startsWith("S ")).map((entry) => entry.slice(2)));
       await index.remove(gone.filter((path) => !leftOut.has(path)));
-      const untaken = await index.add([...tracked.filter((entry) => entry[1] !== "D").map((entry) => entry.slice(3)), ...others]);
+      const untaken = await index.add([...tracked.filter((entry) => entry[1] !== "D").map((entry) => entry.slice(3)), ...(await newIn(worktree, others, index.env))]);
       const made = await index.commit(untaken);
       const ref = keptRef(context.target, at, made, time);
       await gitOk(["update-ref", ref, made], worktree);
@@ -125,7 +133,8 @@ export async function addShownFiles(context: StoryContext, { ref, untaken: befor
       const found = restored.length === 0 ? [...shown] : (await listedBytes(["ls-files", "--others", "-z"], worktree)).filter((path) => shown.has(path) || replaced(path));
       const held = new Set(await listedBytes(["ls-files", "--cached", "-z"], worktree, index.env));
       const above = new Set([...held].flatMap(foldersOf));
-      const files = found.filter((path) => !held.has(path) && !above.has(path) && !foldersOf(path).some((folder) => held.has(folder)));
+      const unheld = found.filter((path) => !held.has(path) && !above.has(path) && !foldersOf(path).some((folder) => held.has(folder)));
+      const files = await newIn(worktree, unheld, index.env);
       if (files.length === 0) return { ref, untaken: [] };
       const untaken = await index.add(files);
       await gitOk(["update-ref", ref, await index.commit([...new Set([...before, ...untaken])])], worktree);
@@ -185,9 +194,6 @@ export interface Discarded {
   readonly kept: string;
 }
 
-/** The ignore rule that fits `path` alone. */
-const exactly = (path: string): string => `/${path.replace(/[\\*?[\] ]/g, "\\$&")}`;
-
 /**
  * Refuses a discard that git ended and that left one of `paths` all the same: it puts no file back that a sparse worktree
  * or a mark leaves out, nor removes what stands in its place. A file that shows as modified does not count: a rule for
@@ -196,7 +202,9 @@ const exactly = (path: string): string => `/${path.replace(/[\\*?[\] ]/g, "\\$&"
 async function refuseLeftovers(worktree: string, paths: readonly string[]): Promise<void> {
   const thrownAway = new Set(paths);
   const entries = await listed(["status", "--porcelain=v1", "-uall", "--no-renames", "-z"], worktree);
-  const left = entries.filter((entry) => entry[1] !== "M" && thrownAway.has(entry.slice(3))).map((entry) => entry.slice(3));
+  const shown = entries.filter((entry) => entry[1] !== "M" && thrownAway.has(entry.slice(3))).map((entry) => entry.slice(3));
+  const spelled = await trackedOtherwise(worktree, shown);
+  const left = shown.filter((path) => !spelled.has(path));
   if (left.length > 0) throw new Error(`WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${left.join(", ")}`);
 }
 
@@ -226,10 +234,11 @@ export async function keepAndDiscard(context: StoryContext, at: string, time: Co
     // The ignore files are those of `HEAD` again: what a changed one hid is copied before the clean deletes it.
     const late = await addShownFiles(context, copy);
     await setAside(context, late);
-    const spared = await trackedOtherwise(worktree, await listed(["ls-files", "--others", "-z"], worktree));
-    await gitOk(["clean", "-fd", "--quiet", ...[...spared].map((path) => `--exclude=${exactly(path)}`)], worktree);
+    await gitOk(["clean", "-fd", "--quiet"], worktree);
+    // On macOS the clean also deletes a tracked file that the disk spells in another way (`trackedOtherwise`): `HEAD` has it.
+    await gitOk(["reset", "--hard", "--quiet"], worktree);
     const added = await listed(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", kept], worktree);
-    const paths = [...new Set([...changed, ...added, ...[...copy.untaken, ...late.untaken].map(asText)])].filter((path) => !spared.has(path)).sort();
+    const paths = [...new Set([...changed, ...added, ...[...copy.untaken, ...late.untaken].map(asText)])].sort();
     if (!removed) await refuseLeftovers(worktree, paths);
     await dropOldCopies(context, kept, time);
     return { paths, kept };
