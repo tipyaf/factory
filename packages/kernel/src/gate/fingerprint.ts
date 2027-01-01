@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join, posix } from "node:path";
-import { maskSecrets } from "../check/secrets.ts";
+import { withoutSecrets } from "../check/secrets.ts";
 import { problem } from "../spec/common.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
@@ -29,9 +29,11 @@ export function fingerprintText(text: string): string {
 /**
  * `fingerprintText` of a text that people write, for a committed record: its secrets are masked first, by the patterns alone, so
  * that it is the same on every computer and every day. A fast hash of a text with a password would let the password be guessed.
+ * A change inside what a pattern masks (a whole database URL up to its host, a whole key block) is not seen; `fx check secrets`
+ * refuses such a file.
  */
 export function specFingerprint(text: string): string {
-  return fingerprintText(maskSecrets(text.replace(/\r\n/g, "\n"), { known: [], allowed: new Set() }).text);
+  return fingerprintText(withoutSecrets(text.replace(/\r\n/g, "\n"), { known: [], allowed: new Set() }));
 }
 
 /** The files a gate of this target depends on, repository-relative, each listed once. */

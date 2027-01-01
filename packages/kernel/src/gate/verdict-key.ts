@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { maskSecrets, type SecretRules } from "../check/secrets.ts";
+import { withoutSecrets, type SecretRules } from "../check/secrets.ts";
 import type { RunRecord } from "../measure/record.ts";
 import type { GateRecord } from "../state/records.ts";
 import { maskPrompt } from "../story/prompt-mask.ts";
@@ -24,7 +24,7 @@ export interface VerdictKeyInput {
 
 /** `sha256:<hex>` over every part of the verifier's input, each part length-prefixed; its secrets masked; line ends of the prompt are normalised. Pure. */
 export function verdictKey(input: VerdictKeyInput): string {
-  const mask = (text: string): string => maskSecrets(text, input.secrets).text;
+  const mask = (text: string): string => withoutSecrets(text, input.secrets);
   const prompt = maskPrompt(input.prompt.replace(/\r\n/g, "\n"), input.secrets).text;
   const parts = [String(input.format), prompt, mask(input.playbook), input.model, input.effort, input.claudeCodeVersion, String(input.dependsOn.length), ...input.dependsOn.map(mask)];
   const hash = createHash("sha256");

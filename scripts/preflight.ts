@@ -41,12 +41,12 @@ export interface StepResult {
 }
 
 const ZERO_SHA = "0".repeat(40);
-/** What `pnpm test:macos` takes, from its own config. Loaded only here: the config loads vitest. */
-async function macosInclude(root: string): Promise<readonly string[]> {
-  const loaded = (await import(pathToFileURL(join(root, MACOS_CONFIG)).href)) as { readonly default?: { readonly test?: { readonly include?: readonly string[] } } };
-  const include = loaded.default?.test?.include;
-  if (include === undefined) throw new Error(`${MACOS_CONFIG} includes no file`);
-  return include;
+/** What `pnpm test:macos` takes, from its own config. Read in a process of its own: the config changes the environment. */
+function macosInclude(root: string): readonly string[] {
+  const print = "const { default: config } = await import(process.argv[1]); process.stdout.write(JSON.stringify(config.test.include));";
+  const child = spawnSync(process.execPath, ["--input-type=module", "--eval", print, pathToFileURL(join(root, MACOS_CONFIG)).href], { cwd: root, encoding: "utf8" });
+  if (child.status !== 0) throw new Error(`${MACOS_CONFIG} gives no list of files: ${child.stderr}`);
+  return JSON.parse(child.stdout) as readonly string[];
 }
 
 const MACOS_CONFIG = "vitest.integration.macos.config.ts";
@@ -389,7 +389,7 @@ class Checks {
   }
 
   /** The reliance on a request check and the files left to run, or why the run is a full one. */
-  async reuse(head: string, base: string, platform: string): Promise<{ readonly relies: Reliance; readonly run: ReducedRun } | string> {
+  reuse(head: string, base: string, platform: string): { readonly relies: Reliance; readonly run: ReducedRun } | string {
     if (platform !== "darwin") return "not macOS";
     // The components of origin/main: the check ran with those of the main checkout, never with ones this branch adds.
     const config = this.git(["show", `${base}:.factory/project.yaml`]);
@@ -403,7 +403,7 @@ class Checks {
       const unit = readdirSync(join(this.root, "scripts", "test", "unit"), { recursive: true, encoding: "utf8" })
         .filter((path) => path.endsWith(".test.ts"))
         .map((path) => `scripts/test/unit/${path}`);
-      const run = reducedRun(integrationTestFiles(this.root), unit, await macosInclude(this.root));
+      const run = reducedRun(integrationTestFiles(this.root), unit, macosInclude(this.root));
       return run === undefined ? "no host test or no test of the scripts was found" : { relies: { request: found.request, head: found.head }, run };
     } catch (error) {
       return `the test files are not readable: ${String(error)}`;
@@ -493,7 +493,7 @@ async function main(args: readonly string[]): Promise<number> {
   const kind = typeof scope === "string" ? "code" : scope.kind;
   const needed = (id: string): boolean => typeof scope === "string" || scopeCheck(scope, id).run;
   const step = (id: string, run: () => StepResult): StepResult => (needed(id) ? run() : outcome(id, "skip", NOT_NEEDED));
-  const reuse = kind === "code" ? await checks.reuse(head, base, platform) : "only documents changed";
+  const reuse = kind === "code" ? checks.reuse(head, base, platform) : "only documents changed";
   const relied = typeof reuse === "string" ? undefined : reuse;
   process.stderr.write(typeof reuse === "string" ? `preflight: no reliance on a request check: ${reuse}\n` : `preflight: ${reliesLine(reuse.relies)}\n`);
   // Half a minute: started first, beside the light steps, and awaited before the tests, which load the machine.

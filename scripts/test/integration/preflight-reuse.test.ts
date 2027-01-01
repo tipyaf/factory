@@ -127,9 +127,10 @@ describe("preflight.sh", () => {
     "scripts/check-platform-tests.ts": "",
     "scripts/gate-canaries.ts": "",
     "scripts/macos-integration-tests.txt": "packages/kernel/test/integration/story/mac.test.ts\n",
-    // The list and the folders are those of the config: the preflight keeps no copy of them.
+    // The list and the folders are those of the config: the preflight keeps no copy of them, and its commands do not get what the
+    // config sets in the environment.
     "vitest.integration.macos.config.ts":
-      'export default { test: { include: ["packages/kernel/test/integration/story/mac.test.ts", "packages/*/test/integration/host/*.test.ts", "scripts/test/integration/host/*.test.ts"] } };\n',
+      'process.env["LEAK"] = " leaked";\nexport default { test: { include: ["packages/kernel/test/integration/story/mac.test.ts", "packages/*/test/integration/host/*.test.ts", "scripts/test/integration/host/*.test.ts"] } };\n',
     "packages/kernel/test/integration/story/mac.test.ts": "",
     "packages/kernel/test/integration/host/sandbox.test.ts": "",
     "packages/kernel/test/integration/host/sub/nested.test.ts": "",
@@ -141,7 +142,7 @@ describe("preflight.sh", () => {
   function preflight(root: string): { block: string; calls: string[] } {
     const bin = folder();
     const calls = join(bin, "calls");
-    writeFileSync(join(bin, "pnpm"), `#!/bin/sh\necho "$*" >> "${calls}"\necho " Test Files  1 passed (1)"\necho "      Tests  1 passed (1)"\n`);
+    writeFileSync(join(bin, "pnpm"), `#!/bin/sh\necho "$*$LEAK" >> "${calls}"\necho " Test Files  1 passed (1)"\necho "      Tests  1 passed (1)"\n`);
     chmodSync(join(bin, "pnpm"), 0o755);
     writeFileSync(calls, "");
     const result = spawnSync(process.execPath, [join(SCRIPTS, "preflight.ts")], { cwd: root, encoding: "utf8", env: { ...process.env, PATH: `${bin}${delimiter}${process.env["PATH"] ?? ""}` } });

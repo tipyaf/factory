@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { createHash, scryptSync } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
 import { gateState } from "../../../src/check/review-run.ts";
 import { checkGateRecord, compareUpstream, fingerprintAll, fingerprintText, isGateValid, specFingerprint, upstreamSet } from "../../../src/gate/fingerprint.ts";
 import type { GateRecord } from "../../../src/state/records.ts";
@@ -7,6 +7,12 @@ import { needFingerprint } from "../../../src/story/need.ts";
 import { storyBodyFingerprint } from "../../../src/story/retry.ts";
 import { databaseUrl } from "../../support/fake-secrets.ts";
 import { memoryFs } from "../../support/memory-fs.ts";
+
+// The slow hash of an allow entry, counted: a fingerprint needs none, whatever number of secrets a text holds.
+vi.mock("node:crypto", async (original) => {
+  const real = await original<typeof import("node:crypto")>();
+  return { ...real, scryptSync: vi.fn(real.scryptSync) };
+});
 
 const REQ = ".factory/requests/REQ-003";
 
@@ -18,7 +24,7 @@ describe("REQ-003/S-3 fingerprints and invalidation", () => {
     expect(fingerprintText("a\nb")).not.toBe(unix);
   });
 
-  it("REQ-003/S-3/AC-1 a fingerprint that a record holds is made from no secret, and still changes with every other text", async () => {
+  it("REQ-003/S-3/AC-1 a fingerprint that a record holds is made from no secret, and still changes with the text around the secret", async () => {
     const spec = (held: string): string => `---\nid: S-1\n---\n\n## Need\n\nUse ${held}.\r\n`;
     const recorded: Readonly<Record<string, (text: string) => Promise<string | undefined> | string>> = {
       gate: async (text) => (await fingerprintAll("/w", ["a.md"], memoryFs({ "/w/a.md": text })))["a.md"],
@@ -36,6 +42,7 @@ describe("REQ-003/S-3 fingerprints and invalidation", () => {
     expect(specFingerprint("a\r\nb\r\n")).toBe(fingerprintText("a\nb\n"));
     const record = { at: "2026-12-22T10:00:00.000Z", stage: "specs", target: "REQ-003", fingerprints: { "a.md": specFingerprint(text) } } as unknown as GateRecord;
     expect(gateState([record], new Map([["a.md", text]]))).toContain("No gate record of a changed request is for an older text.");
+    expect(scryptSync).not.toHaveBeenCalled();
   });
 
   it("REQ-003/S-3/AC-2 upstream set", () => {

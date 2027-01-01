@@ -147,6 +147,17 @@ describe("REQ-011/S-4 the text of an agent is data in every prompt", () => {
     expect(masked.text.replace(QUOTATION, "")).toBe(`Judge.\n\n\n\n\n\nlast [masked:database-url]localhost`);
     const lines = prompt.split("\n");
     expect(masked.findings.map(({ line }) => lines[line - 1])).toEqual([start, `--- BEGIN c.md ${start}`, `last ${start}`]);
+
+    // In a text that is not quoted, a line with this shape that belongs to no quotation splits no secret.
+    const stray = databaseUrl("app", `\${env.PW\n--- BEGIN z ${"0".repeat(32)} ---\n ?? 'spring2026'}`);
+    expect(maskPrompt(stray, { known: [], allowed: new Set() }).text).toBe("[masked:database-url]localhost");
+    // A known value that starts and ends with a line break takes none of those around a quotation.
+    const value = `\n${"k".repeat(20)}\n`;
+    const around = maskPrompt(`x${value}${prompts.quote("a.md", `one${value}two`)}${value}y`, { known: [{ name: "GH_TOKEN", value }], allowed: new Set() });
+    const held = "one[masked:GH_TOKEN]two";
+    expect(around.text).toBe(`x[masked:GH_TOKEN]\n${prompts.quote("a.md", held)}\n[masked:GH_TOKEN]y`);
+    const ending = prompts.quote("b.md", `one${value.trimEnd()}`);
+    expect([...maskPrompt(ending, { known: [{ name: "GH_TOKEN", value }], allowed: new Set() }).text.matchAll(QUOTATION)].map(([, , code, text]) => [code, text])).toEqual([[codeOf("one[masked:GH_TOKEN]"), "one[masked:GH_TOKEN]"]]);
   });
 
   it("REQ-011/S-4/AC-1 a line shaped like a BEGIN or END line is marked, and a line of code is not", () => {
