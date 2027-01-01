@@ -218,6 +218,32 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
     });
   });
 
+  it("a discard keeps the tracked files of a folder whose letters are spelled in two ways, and removes only what is new there", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      const folder = "te\u0301sts [a] *";
+      await put(worktree, `${folder}/old.txt`, "old\n");
+      await git(["-c", "core.precomposeunicode=false", "add", "-A"], worktree);
+      await git(["commit", "-q", "-m", "a decomposed folder"], worktree);
+      // The commit of a step: on macOS git composes the name of the folder for the new file.
+      await put(worktree, `${folder}/new.txt`, "new\n");
+      await git(["add", "-A"], worktree);
+      await git(["commit", "-q", "-m", "a step"], worktree);
+      // A step that puts a file back writes it under the other spelling.
+      await rm(join(worktree, folder, "old.txt"));
+      await put(worktree, `${folder}/old.txt`, "changed\n");
+      await put(worktree, `${folder}/mine.txt`, "mine\n");
+      await put(worktree, `${folder}x/mine.txt`, "mine\n");
+      const discarded = await keepAndDiscard(repo.context, clock(), "start");
+      expect(await readdir(join(worktree, folder))).toEqual(["new.txt", "old.txt"]);
+      expect(await readdir(worktree)).not.toContain(`${folder}x`);
+      expect([await textOf(join(worktree, folder, "old.txt")), await textOf(join(worktree, folder, "new.txt"))]).toEqual(["old\n", "new\n"]);
+      const held = await git(["ls-tree", "-r", "--name-only", "-z", discarded?.kept ?? ""], repo.root);
+      expect(held.split("\0").filter((path) => path.endsWith("mine.txt"))).toHaveLength(2);
+      expect(await git(["ls-files", "--deleted"], worktree)).toBe("");
+    });
+  });
+
   it.each(WAYS)("$name names its copy when the record cannot be written", async ({ time, around }) => {
     await withLinkRepo(async (repo) => {
       // A folder has the name of the file; a full disk does the same.

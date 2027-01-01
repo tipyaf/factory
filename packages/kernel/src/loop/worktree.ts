@@ -1,3 +1,5 @@
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import { fingerprintText } from "../gate/fingerprint.ts";
 import { git, gitFailure, gitOk } from "../git/git.ts";
 import { entriesInside } from "./inside.ts";
@@ -9,26 +11,36 @@ export async function listed(args: readonly string[], worktree: string, env: Rea
   return result.stdout.split("\0").filter((entry) => entry !== "");
 }
 
-/**
- * The options with which git takes the names of the worktree as its index has them. On macOS git composes the letters of a
- * name of the disk: it takes a tracked file whose name has a decomposed letter for a new one, which its clean deletes.
- */
-export async function storedNames(worktree: string): Promise<string[]> {
-  const tracked = await listed(["ls-files", "--cached", "-z"], worktree);
-  return tracked.some((path) => path !== path.normalize("NFC")) ? ["-c", "core.precomposeunicode=false"] : [];
-}
-
 /** Paths changed in the worktree since its last commit, untracked files included. A failure of git is never "no change". */
-export async function changedFiles(worktree: string, options: { readonly renames?: boolean; readonly names?: readonly string[] } = {}): Promise<string[]> {
+export async function changedFiles(worktree: string, options: { readonly renames?: boolean } = {}): Promise<string[]> {
   const renames = options.renames === false ? ["--no-renames"] : [];
   const paths: string[] = [];
-  const entries = await listed([...(options.names ?? []), "status", "--porcelain=v1", "-uall", "-z", ...renames], worktree);
+  const entries = await listed(["status", "--porcelain=v1", "-uall", "-z", ...renames], worktree);
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index] ?? "";
     paths.push(entry.slice(3));
     if (entry.startsWith("R") || entry.startsWith("C")) index += 1;
   }
   return paths.sort();
+}
+
+/**
+ * Those of `paths` that are a tracked file under another spelling. On macOS git composes the letters of a name that it
+ * reads from the disk: it shows a tracked file whose name has a decomposed letter as a new one, and its clean deletes it.
+ * The disk decides: where the two spellings are two files, neither is the other.
+ */
+export async function trackedOtherwise(worktree: string, paths: readonly string[]): Promise<Set<string>> {
+  const tracked = await listed(["ls-files", "--cached", "-z"], worktree);
+  const names = new Set(tracked);
+  const spelled = new Map(tracked.map((path) => [path.normalize("NFC"), path]));
+  const same = new Set<string>();
+  for (const path of paths) {
+    const other = spelled.get(path.normalize("NFC"));
+    if (other === undefined || names.has(path)) continue;
+    const [one, two] = await Promise.all([path, other].map((name) => lstat(join(worktree, name), { bigint: true }).catch(() => undefined)));
+    if (one !== undefined && one.ino === two?.ino && one.dev === two.dev) same.add(path);
+  }
+  return same;
 }
 
 /** Files of a folder known to git (tracked or untracked, not ignored), relative to the worktree. */
