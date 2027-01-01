@@ -12,14 +12,14 @@ import { appendDefect } from "./diagnose.ts";
 import { rulingTestProblems } from "./fix.ts";
 import { storyCommits } from "./land.ts";
 import { commitRecorded } from "./committing.ts";
-import { discardLeftovers } from "./discard.ts";
+import { discardInStep, discardLeftovers } from "./discard.ts";
 import { clearHandoff, takeHandoff } from "./inside.ts";
 import { checkIntegrity, restoreTests, runOnStoryBranch, testsRecord } from "./integrity.ts";
 import { loadPlaybook, redGate } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners } from "./story-tests.ts";
-import { changedFiles, discardChanges } from "./worktree.ts";
+import { changedFiles } from "./worktree.ts";
 import { exists } from "./util.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 
@@ -59,7 +59,7 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
   let problems: readonly Problem[] = [];
   let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    if (attempt > 1) await discardChanges(worktree);
+    if (attempt > 1) await discardInStep(context, clock);
     const prompt = disputePrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, n, dispute: input, problems, component: context.componentPath, runners });
     // An older dispute, or the run before this one, may have left a ruling: only the file of this run counts.
     await clearHandoff(worktree, RULING_FILE);
@@ -90,6 +90,6 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
     await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "accepted", reason: ruling.reason, tests });
     return { ok: true, detail: `dispute ${String(n)} accepted` };
   }
-  await discardChanges(worktree);
+  await discardInStep(context, clock);
   return { ok: false, problems: await appendDefect(context, clock, "ruling_failed", problems, output) };
 }

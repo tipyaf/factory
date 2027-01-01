@@ -93,7 +93,7 @@ async function recordOf(context: StoryContext, clock: Clock, adoption: Adoption,
     return skipped === undefined ? undefined : { at: clock(), ...base, step: "green", ...skippedField(skipped) };
   }
   // A round without its record is left to the fix step, which takes it back.
-  if (adoption.step === "review_red" && (made === undefined || !((await checkedOut(context, clock, commit)) && (await roundHolds(context, commit))))) return undefined;
+  if (adoption.step === "review_red" && (made === undefined || !((await checkedOut(context, clock, commit)) && (await roundHolds(context, clock, commit))))) return undefined;
   if (made === undefined) return "unrecorded";
   const files = await committedTests(context, commit);
   if (files === undefined) return undefined;

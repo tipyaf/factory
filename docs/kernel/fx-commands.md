@@ -780,6 +780,8 @@ A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an op
 
 A step of a story starts from the last commit, so it throws away the changed files of the story worktree: what an interrupted run left, or what you changed there by hand before the step. A landing does the same when it removes the worktree. Before anything is thrown away, the files are committed on a local ref, `refs/fx/discarded/<REQ-nnn-S-n>/<time>-<commit>`. The step prints the ref on stderr and its `discard` record names it in `kept`; a landing prints it on its own line and writes no record.
 
+A step also throws files away while it works: before an agent tries again, after the proofs and checks of a fix round, when it takes a commit back, and when it takes back what changed outside the writable paths of an agent. What you change in the worktree meanwhile goes with them, so the same copy is made first, on `refs/fx/discarded/<REQ-nnn-S-n>-step/<time>-<commit>`. The step prints the ref; a `discard` record, when there is one, names it. Such a copy holds the work of the agent too. Your change is thrown away all the same: stop the run before you edit.
+
 | To | Run |
 |---|---|
 | list the copies | `git for-each-ref refs/fx/discarded/` |
@@ -787,11 +789,12 @@ A step of a story starts from the last commit, so it throws away the changed fil
 | get a file back | `git restore --source=<ref> -- <path>` |
 | delete a copy | `git update-ref -d <ref>` |
 
-- The five latest copies of each story stay; a discard that ends well deletes the older ones. One that fails after its copy names the ref in its error and deletes none.
+- The five latest copies of each story stay, and apart from them the five latest of a `-step` folder (the copy made after a question or a dispute is among the first five); a discard that ends well deletes the older ones. One that fails after its copy names the ref in its error and deletes none.
 - When the copy cannot be made (`WORKTREE_NOT_COPIED`, for example a file that cannot be read), nothing is thrown away and the command stops. Correct the cause, then run it again.
 - **Not copied**:
-  - a file that you change in the worktree while a step works there: it goes with the work of the agent when that work is refused or tried again. Stop the run before you edit;
-  - an ignored file that is not staged;
+  - a file that you change between the copy and the discard that follows it at once;
+  - an ignored file that is not staged. It stays in the worktree, except at a landing. When only your own new `.gitignore` hides it, the discard of that `.gitignore` shows it to git: the next discard throws it away, after a copy;
+  - a rule that you add to `.git/info/exclude` while an agent works: the file is put back as it was before the run;
   - a staged text when the file on disk has another one or is gone;
   - a file marked `skip-worktree`, when no other file changed and a landing removes the worktree;
   - what is left of a worktree whose removal was cut after its `.git` was gone.

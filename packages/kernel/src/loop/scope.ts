@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { git, gitOk } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
 import { outOfScope } from "../story/scope.ts";
+import { addShownFiles, copyWorktree, dropOldCopies, printKept, withCopy, withUncommitted } from "./discard.ts";
 import { entriesInside, entryInside, removeInside, restoreInside, type Entry } from "./inside.ts";
 import { excludeDependencyFolders, type Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -86,24 +87,37 @@ function leftOver(before: Readonly<Record<string, string>>, after: Readonly<Reco
 
 /**
  * Takes back every change of the run outside `writable` and records a `discard`; returns the paths (REQ-015/S-4). It works
- * inside the worktree alone, whatever links the run left, and throws `WORKTREE_PATH_UNSAFE` when a change stays.
+ * inside the worktree alone, whatever links the run left, and throws `WORKTREE_PATH_UNSAFE` when a change stays. Such a
+ * change may be a person's, made meanwhile: a copy of the worktree is on a local ref first, which the record names.
  */
 export async function restoreOutOfScope(context: StoryContext, clock: Clock, before: Snapshot, writable: readonly string[], agent: string): Promise<string[]> {
   const worktree = context.names.worktree;
   const beforePrints = fingerprints(before.files);
   const scope = async (): Promise<string[]> => outOfScope({ before: beforePrints, after: fingerprints(await readFiles(worktree)), writable });
+  let kept: string | undefined;
+  const look = async (): Promise<string[]> => {
+    const found = await scope();
+    if (found.length > 0) kept = await copyWorktree(context, clock(), "step");
+    return found;
+  };
   // A commit of the run is undone first, so that its changes show in the status.
-  if ((await gitOk(["rev-parse", "HEAD"], worktree)) !== before.head) await gitOk(["reset", "--soft", before.head], worktree);
-  // Ignore rules changed by the run must not hide its files: take them back before the final listing.
-  const restored = new Set((await scope()).filter(isIgnoreFile));
-  for (const path of restored) await restore(worktree, path, before.files.get(path));
-  await restoreExclude(before.exclude);
-  const rest = await scope();
-  for (const path of rest) await restore(worktree, path, before.files.get(path));
-  const paths = [...new Set([...restored, ...rest])].sort();
-  if (paths.length === 0) return paths;
-  const left = leftOver(beforePrints, fingerprints(await readFiles(worktree)), writable);
-  if (left.length > 0) throw new Error(`WORKTREE_PATH_UNSAFE: changes of the run outside its writable paths could not be taken back in ${worktree}: ${left.join(", ")}`);
-  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, agent, reason: REASON });
+  const seen = (await gitOk(["rev-parse", "HEAD"], worktree)) === before.head ? await look() : await withUncommitted(worktree, before.head, look);
+  const paths = await withCopy(() => kept, async () => {
+    // Ignore rules changed by the run must not hide its files: take them back before the final listing.
+    const restored = seen.filter(isIgnoreFile);
+    for (const path of restored) await restore(worktree, path, before.files.get(path));
+    await restoreExclude(before.exclude);
+    const rest = await scope();
+    if (kept === undefined && rest.length > 0) kept = await copyWorktree(context, clock(), "step");
+    else if (kept !== undefined && rest.some((path) => !seen.includes(path))) await addShownFiles(context, kept);
+    for (const path of rest) await restore(worktree, path, before.files.get(path));
+    const left = leftOver(beforePrints, fingerprints(await readFiles(worktree)), writable);
+    if (left.length > 0) throw new Error(`WORKTREE_PATH_UNSAFE: changes of the run outside its writable paths could not be taken back in ${worktree}: ${left.join(", ")}`);
+    return [...new Set([...restored, ...rest])].sort();
+  });
+  if (kept === undefined || paths.length === 0) return paths;
+  await dropOldCopies(context, kept, "step");
+  printKept(context, { paths, kept });
+  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, kept, agent, reason: REASON });
   return paths;
 }

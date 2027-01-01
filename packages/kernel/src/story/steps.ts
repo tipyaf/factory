@@ -126,17 +126,20 @@ export interface StepRecord {
 
 const KEPT_COPIES = 5;
 
+/** When a copy is made: of what a step finds as it starts, or while it works. Each has five places of its own, so that the tries of an agent never push out the older copy of a person's files. */
+export type CopyTime = "start" | "step";
+
 /** The refs of the copies of one story start so: neither branches nor tags, which a push of all of them would send. Pure. */
-export function keptFolder(target: string): string {
-  return `refs/fx/discarded/${target.replace("/", "-")}/`;
+export function keptFolder(target: string, time: CopyTime = "start"): string {
+  return `refs/fx/discarded/${target.replace("/", "-")}${time === "step" ? "-step" : ""}/`;
 }
 
 /** The ref of a new copy; its name sorts by time. Pure. */
-export function keptRef(target: string, at: string, commit: string): string {
-  return `${keptFolder(target)}${at.replace(/[-:.]/g, "")}-${commit.slice(0, 12)}`;
+export function keptRef(target: string, at: string, commit: string, time: CopyTime = "start"): string {
+  return `${keptFolder(target, time)}${at.replace(/[-:.]/g, "")}-${commit.slice(0, 12)}`;
 }
 
-/** The refs of one story to delete so that five stay: the oldest, never `made`, the one just written. Pure. */
+/** The refs of one folder to delete so that five stay: the oldest, never `made`, the one just written. Pure. */
 export function expiredCopies(refs: readonly string[], made: string): string[] {
   return refs.filter((ref) => ref !== made).sort().reverse().slice(KEPT_COPIES - 1);
 }
