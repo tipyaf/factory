@@ -12,13 +12,13 @@ export interface GitRun {
 
 export const GIT_TIMEOUT_MS = 30_000;
 
-/** Runs a git command that reads the checkout. */
-export function readGit(checkout: string, args: GitArguments, timeoutMs = GIT_TIMEOUT_MS): GitRun {
+/** Runs a git command that reads the checkout; `input`, when given, goes to its standard input. */
+export function readGit(checkout: string, args: GitArguments, timeoutMs = GIT_TIMEOUT_MS, input?: string): GitRun {
   const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
   // A checkout's own `protocol.<name>.allow` wins over `protocol.allow`: these two hold against it.
   const env = { ...own, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" };
   try {
-    const run = spawnSync("git", [...SETTINGS, ...args], { cwd: checkout, env, maxBuffer: Infinity, timeout: timeoutMs, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"] });
+    const run = spawnSync("git", [...SETTINGS, ...args], { cwd: checkout, env, maxBuffer: Infinity, timeout: timeoutMs, killSignal: "SIGKILL", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"] });
     return { status: run.status, stdout: run.stdout };
   } catch {
     // An argument that no process can take, such as a NUL character, throws.
