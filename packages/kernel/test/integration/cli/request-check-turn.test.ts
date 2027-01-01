@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { runSandboxed } from "../../../src/loop/sandboxed.ts";
 import { exists } from "../../../src/loop/util.ts";
 import { holdTurn, says, turnIsFree, waitingLine, withTurnHome } from "../../support/machine-turn.ts";
-import { endWithin, until, type FxEnd } from "../../support/signals.ts";
+import { endWithin, until, type FxEnd, type RunningFx } from "../../support/signals.ts";
 import { appendLine, git, MATH_FILE, MATH_GOOD, NODE_RUNNER, RED_TEST, RED_TEST_FILE, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
@@ -24,21 +24,28 @@ const SQUARE: Readonly<Record<string, string>> = {
 const INSTALLED = "turn-installed.txt";
 const STARTED = "turn-started.txt";
 const GO = "turn-go.txt";
+/** A file beside the checkout: while it is there, an install waits, and fails once it is gone. */
+const BROKEN = "turn-broken.txt";
 
-/** The test command of the check, which the kernel starts without a shell: it says that it started, waits, then runs Vitest. */
+/** The test command of the check, which the kernel starts without a shell: it says that it started, waits, then runs Vitest; it fails when its worktree is removed meanwhile. */
 const RUNNER = "turn-runner.mjs";
 const RUNNER_TEXT = [
   'import { spawnSync } from "node:child_process";',
   'import { existsSync, writeFileSync } from "node:fs";',
   'import { setTimeout as sleep } from "node:timers/promises";',
   `writeFileSync("${STARTED}", "");`,
-  `while (!existsSync("${GO}")) await sleep(50);`,
+  `while (!existsSync("${GO}")) {`,
+  `  if (!existsSync("${STARTED}")) process.exit(1);`,
+  "  await sleep(50);",
+  "}",
   'process.exitCode = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", ...process.argv.slice(2)], { stdio: "inherit" }).status ?? 1;',
   "",
 ].join("\n");
 
 /** A `node_modules` folder of the worktree's own, as the kernel makes it: the tools write their caches in it. */
-const INSTALL = `mkdir node_modules && ln -s '${join(repoRoot, "node_modules")}'/* node_modules/ && touch ${INSTALLED}`;
+const LINK = `mkdir node_modules && ln -s '${join(repoRoot, "node_modules")}'/* node_modules/ && touch ${INSTALLED}`;
+/** From the worktree of the check, `demo.worktrees/REQ-010`, the folder beside the checkout is two levels up. */
+const INSTALL = `if test -e ../../${BROKEN}; then touch ${INSTALLED}; while test -e ../../${BROKEN}; do sleep 0.1; done; exit 1; fi; ${LINK}`;
 
 const PROFILE = [
   "format: 1",
@@ -74,6 +81,33 @@ interface CheckFacts {
   readonly freeAfter: boolean;
   readonly end: FxEnd;
   readonly output: string;
+  /** How a second check of the same request ended that took the turn from a check that passed, and from one whose install failed. */
+  readonly afterPass: NextCheck;
+  readonly afterFailedInstall: NextCheck;
+}
+
+interface NextCheck {
+  readonly end: FxEnd;
+  readonly output: string;
+}
+
+/** Waits until the file `name` of the worktree is there; false when `check` ends without it. */
+async function makes(check: RunningFx, worktree: string, name: string): Promise<boolean> {
+  let over = false;
+  void check.ended.then(() => {
+    over = true;
+  });
+  return until(`the check makes ${name}`, async () => {
+    if (await exists(join(worktree, name))) return true;
+    return over ? false : undefined;
+  });
+}
+
+/** Lets `next`, which took the turn of a check that has ended since, run its tests to the end. */
+async function finish(next: RunningFx, worktree: string): Promise<NextCheck> {
+  // The check before it has ended, so this file is the one of `next`.
+  if (await makes(next, worktree, STARTED)) await writeFile(join(worktree, GO), "");
+  return { end: await endWithin(next, performance.now(), 120_000), output: next.output() };
 }
 
 function checkOnce(): Promise<CheckFacts> {
@@ -107,9 +141,24 @@ function checkOnce(): Promise<CheckFacts> {
           return undefined;
         });
         const freeDuring = await turnIsFree(world.home);
+        const third = world.processes.start(check, repo.root, { HOME: world.home });
+        await says(third, "waiting for the machine turn");
         await writeFile(join(worktree, GO), "");
         const end = await endWithin(second, performance.now(), 120_000);
-        return { stopped, early, freeDuring, freeAfter: await turnIsFree(world.home), end, output: second.output() };
+        const afterPass = await finish(third, worktree);
+        const freeAfter = await turnIsFree(world.home);
+
+        const broken = join(repo.root, "..", BROKEN);
+        await writeFile(broken, "");
+        const failing = world.processes.start(check, repo.root, { HOME: world.home });
+        if (!(await makes(failing, worktree, INSTALLED))) throw new Error(`the check ended before its install: ${failing.output()}`);
+        const last = world.processes.start(check, repo.root, { HOME: world.home });
+        await says(last, "waiting for the machine turn");
+        await rm(broken);
+        const failed = await endWithin(failing, performance.now(), 120_000);
+        if (failed.code !== 1) throw new Error(`the install did not fail: ${failing.output()}`);
+        const afterFailedInstall = await finish(last, worktree);
+        return { stopped, early, freeDuring, freeAfter, end, output: second.output(), afterPass, afterFailedInstall };
       },
       { ".factory/profiles/node-ts.yaml": PROFILE },
     ),
@@ -126,6 +175,9 @@ describe("REQ-086/S-1 a request check takes the turn of the machine", () => {
     expect(facts.end, facts.output).toEqual({ code: 0, signal: null });
     expect(facts.output.split("\n")).toContain("request check REQ-010: passed");
     expect(facts.freeAfter).toBe(true);
+    // A check of the same request that waited keeps its worktree, whichever way the check before it freed the turn.
+    expect.soft(facts.afterPass.end, facts.afterPass.output).toEqual({ code: 0, signal: null });
+    expect.soft(facts.afterFailedInstall.end, facts.afterFailedInstall.output).toEqual({ code: 0, signal: null });
   });
 
   it("REQ-086/S-1/AC-2 holds the turn while its tests run", async () => {
