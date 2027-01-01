@@ -1,10 +1,11 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { takeLockIn } from "../../../src/state/held-lock.ts";
+import { MachineTurnError, takeMachineTurn } from "../../../src/state/machine-turn.ts";
 import { askTurn, holdTurn, says, turnIsFree, waitingLine, withTurnHome } from "../../support/machine-turn.ts";
-import { endWithin } from "../../support/signals.ts";
+import { endWithin, until } from "../../support/signals.ts";
 
 // The configuration of the integration tests sets the marker, and these tests are about the wait.
 Reflect.deleteProperty(process.env, "FX_MACHINE");
@@ -27,6 +28,38 @@ describe("REQ-086/S-1 the turn of the machine", () => {
       await says(second, "held");
       expect(performance.now() - killed).toBeLessThan(5000);
       expect(await turnIsFree(world.home)).toBe(false);
+    });
+  });
+
+  it("REQ-086/S-1/AC-1 a wait names the holder again after each repeat time, and has the turn once the holder ends", async () => {
+    await withTurnHome(async (world) => {
+      const first = await holdTurn(world);
+      const second = askTurn(world, "scripts/preflight.ts", {}, 300);
+      await until("the holder is named three times", () => Promise.resolve(second.output().split(waitingLine(world, first)).length > 3 ? true : undefined));
+      expect(second.output()).not.toContain("held");
+      first.signal("SIGKILL");
+      await says(second, "held");
+    });
+  });
+
+  it("REQ-086/S-1/AC-1 a folder, a lock or a record that fails gives one error with the folder, the cause and the way on, and keeps no lock", async () => {
+    await withTurnHome(async (world) => {
+      const folder = join(world.home, ".fx");
+      const ask = () => takeMachineTurn({ home: world.home, checkout: world.checkout, command: "x", env: {}, print: () => undefined });
+      // A file or a folder in the place of the other: a refused permission would not stop the user root.
+      const broken: readonly [string, string, () => Promise<unknown>][] = [
+        ["the folder", "EEXIST", () => writeFile(folder, "")],
+        ["the lock", "unable to open database file", () => mkdir(join(folder, "machine-turn.sqlite"), { recursive: true })],
+        ["the record", "EISDIR", () => mkdir(join(folder, "machine-turn.json"), { recursive: true })],
+      ];
+      for (const [what, cause, breaks] of broken) {
+        await breaks();
+        const error = await ask().then(() => undefined, (reason: unknown) => reason);
+        expect(error, what).toBeInstanceOf(MachineTurnError);
+        for (const part of ["the turn of the machine", folder, cause, "FX_MACHINE=skip"]) expect((error as Error).message, what).toContain(part);
+        if (what === "the record") expect(await turnIsFree(world.home)).toBe(true);
+        await rm(folder, { recursive: true, force: true });
+      }
     });
   });
 

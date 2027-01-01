@@ -1,3 +1,4 @@
+import { WAITING } from "./machine-turn.ts";
 import { planLines } from "./schedule-format.ts";
 import type { SchedulePlan } from "./schedule-plan.ts";
 import type { EndedUnit, ResultProblem, ScheduleResult, StartedUnit } from "./schedule-stop.ts";
@@ -6,6 +7,12 @@ const BLOCKING = ["no-progress", "cap", "failed"];
 
 export function startedLine(unit: StartedUnit): string {
   return `started ${unit.request} ${unit.stage}: fx ${unit.command.join(" ")}`;
+}
+
+/** The line of a unit whose command waits for the turn of the machine, from the last whole line of `errors` that says so. Pure. */
+export function turnWaitLine(unit: Pick<StartedUnit, "request" | "stage">, errors: string): string | undefined {
+  const line = errors.split("\n").slice(0, -1).findLast((candidate) => candidate.startsWith(WAITING));
+  return line === undefined ? undefined : `${unit.request} ${unit.stage} is ${line}`;
 }
 
 function outputLine(label: string, text: string): string[] {

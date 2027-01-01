@@ -8,7 +8,7 @@ import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from ".
 import { coverageLines, fullCriterionIds } from "../check/report.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git, gitOk } from "../git/git.ts";
-import { takeMachineTurn, type MachineTurn } from "../state/machine-turn.ts";
+import { MachineTurnError, takeMachineTurn, type MachineTurn } from "../state/machine-turn.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
 import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
@@ -292,7 +292,13 @@ export async function checkRequest(root: string, request: string, clock: () => s
   const problems = notLandedProblems(request, stories, await readSteps(root));
   if (problems.length > 0) return { ok: false, problems };
   // Wide checks take turns on the machine (REQ-086/S-1). The head is read after the wait.
-  const turn = await takeMachineTurn({ home: homedir(), checkout: root, command: `fx request check ${request}`, env: process.env, print: (line) => void process.stderr.write(`${line}\n`) });
+  let turn: MachineTurn | undefined;
+  try {
+    turn = await takeMachineTurn({ home: homedir(), checkout: root, command: `fx request check ${request}`, env: process.env, print: (line) => void process.stderr.write(`${line}\n`) });
+  } catch (error) {
+    if (!(error instanceof MachineTurnError)) throw error;
+    return { ok: false, problems: [{ code: "MACHINE_TURN", message: error.message, line: 1 }] };
+  }
   try {
     return await checkWithTurn(root, request, stories, turn, clock);
   } finally {

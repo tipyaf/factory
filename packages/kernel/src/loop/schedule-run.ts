@@ -12,7 +12,7 @@ import { pausedUntil } from "../story/run.ts";
 import { SCHEDULE_STAGES, type ScheduleStage, type Standing, type Unit } from "../story/schedule.ts";
 import type { ScheduleProblem } from "../story/schedule-format.ts";
 import { LEASE_RENEW_MS } from "../story/schedule-lease.ts";
-import { earliestPause, endedLines, latestAt, latestOfRequests, startedLine } from "../story/schedule-lines.ts";
+import { earliestPause, endedLines, latestAt, latestOfRequests, startedLine, turnWaitLine } from "../story/schedule-lines.ts";
 import { planTick, type RunningCommand, type SchedulePlan } from "../story/schedule-plan.ts";
 import {
   capTargets,
@@ -42,7 +42,7 @@ import type { StepRecord } from "../story/steps.ts";
 import { requestStories } from "./amend.ts";
 import { createOutput, listCommands, livingHolders, readChildren, removeOutput, sweepOutput, writeChildren, type ChildOutput, type PersonCommand } from "./schedule-children.ts";
 import { acquireLease, clearStop, releaseLease, renewLease, stopRequested, type HeldLease, type LockProblem } from "./schedule-lock.ts";
-import { processAlive } from "./schedule-ports.ts";
+import { processAlive, tailOf } from "./schedule-ports.ts";
 import { readStanding, type World } from "./schedule-state.ts";
 import { readTickInput, type TickInput } from "./schedule-tick.ts";
 import { behindMain, fetchMain, hasOrigin, headOf, kernelFolder, moveMain, newKernelSince } from "./schedule-main.ts";
@@ -67,6 +67,8 @@ interface Live {
   result: ChildExit | undefined;
   /** A stop signal has gone to the group of this child. */
   signalled: boolean;
+  /** The last line printed of its wait for the turn of the machine. */
+  turnWait?: string;
 }
 
 type Started = "started" | "skipped" | "stop";
@@ -417,6 +419,7 @@ class Scheduler {
     await this.keepLease();
     this.watchClock();
     await this.settle();
+    this.tellTurnWaits();
     if (await this.stopping()) return this.stopCycle();
     if (this.halt !== undefined) {
       if (this.live.length === 0) return this.finish("refused", this.halt, false);
@@ -684,6 +687,17 @@ class Scheduler {
   /** Classifies and records every child that ended, before the next plan. */
   private async settle(): Promise<void> {
     for (const item of this.live.filter((candidate) => candidate.result !== undefined)) await this.endUnit(item, false);
+  }
+
+  /** Prints who holds the turn of the machine that a running child waits for, once for each holder (REQ-086/S-1). */
+  private tellTurnWaits(): void {
+    for (const item of this.live) {
+      if (item.result !== undefined) continue;
+      const line = turnWaitLine(item.unit, tailOf(item.output.fds.stderr));
+      if (line === undefined || line === item.turnWait) continue;
+      item.turnWait = line;
+      this.print(line);
+    }
   }
 
   private async endUnit(item: Live, keep: boolean): Promise<void> {

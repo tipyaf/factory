@@ -8,7 +8,7 @@ const SYSCTL = "/usr/sbin/sysctl";
 const SYSCTL_MS = 5_000;
 
 /** The text `memoryShort` judges; undefined when the system does not give it. */
-function memoryText(platform: string): Promise<string | undefined> {
+export function memoryText(platform: string): Promise<string | undefined> {
   if (platform !== "darwin") return readFile("/proc/meminfo", "utf8").catch(() => undefined);
   return new Promise((settle) => {
     execFile(SYSCTL, ["-n", "kern.memorystatus_vm_pressure_level"], { encoding: "utf8", timeout: SYSCTL_MS }, (error, stdout) => {

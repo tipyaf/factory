@@ -34,7 +34,15 @@ export function readHolder(text: string | undefined): TurnHolder | undefined {
   return { pid, command, checkout, time };
 }
 
+/** What every line of a wait starts with. */
+export const WAITING = "waiting for the machine turn: ";
+
 export function waitingMessage(holder: TurnHolder | undefined): string {
   const who = holder === undefined ? "unknown holder" : `${holder.command} of ${holder.checkout}, pid ${String(holder.pid)}, since ${holder.time}`;
-  return `waiting for the machine turn: ${who}`;
+  return `${WAITING}${who}`;
+}
+
+/** What a command says when it cannot take the turn in `folder`, and what the user can do. */
+export function turnFailure(folder: string, cause: string): string {
+  return `the turn of the machine cannot be taken in ${folder}: ${cause}. Correct this folder, or set FX_MACHINE=skip to go on without the turn while no other wide check runs`;
 }

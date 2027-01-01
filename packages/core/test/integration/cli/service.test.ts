@@ -127,6 +127,23 @@ describe("REQ-074/S-7 core service", () => {
     expect(isAlive(service.pid), service.output()).toBe(true);
   });
 
+  it("REQ-086/S-1/AC-1 prints while the scheduler runs who holds the turn that a stage waits for, and no other line of it", async () => {
+    const wait = (request: string, holder: string): string => `${request} acceptance is waiting for the machine turn: ${holder}, pid 12, since 2027-01-01T10:00:00.000Z`;
+    const [first, second] = [wait("REQ-901", "fx request check REQ-010 of /tmp/é"), wait("REQ-901", "scripts/preflight.ts of /tmp/b")];
+    // The second line comes in two parts.
+    const errors = [`started REQ-901 acceptance: free text\n${first}\n${wait("REQ-902", "\u001b[2Jx of /tmp/c")}\n${second.slice(0, 30)}`, `${second.slice(30)}\n`];
+    const home = await serviceHome({ answers: [IDLE], hold: true, errors });
+    const service = startService(home);
+    const told = () => { expect(linesWith(service.output(), "machine turn").map((line) => line.slice(line.indexOf(" ") + 1))).toEqual([first, second]); };
+    // Printed as the lines come, four times a second: a service that prints them later, or never, fails here.
+    await soon(service, told, 100, 30_000);
+    expect(namesOf(home)).toEqual(["start"]);
+    release(home);
+    await runsEnded(home, service, 1);
+    expect(linesWith(service.output(), "machine turn")).toHaveLength(2);
+    expect(service.output()).not.toContain("free text");
+  });
+
   it("REQ-074/S-7/AC-6 refuses a data folder inside the checkout, and writes nothing there", async () => {
     const home = await serviceHome({ answers: [IDLE] });
     const data = join(home.one, "data");

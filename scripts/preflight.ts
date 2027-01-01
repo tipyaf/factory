@@ -7,7 +7,7 @@ import { stripVTControlCharacters } from "node:util";
 import { scopeCheck, type Scope } from "../packages/kernel/src/check/check-scope.ts";
 import { readScope } from "../packages/kernel/src/loop/check-scope.ts";
 import { requestStatus } from "../packages/kernel/src/measure/status.ts";
-import { takeMachineTurn } from "../packages/kernel/src/state/machine-turn.ts";
+import { MachineTurnError, takeMachineTurn, type MachineTurn } from "../packages/kernel/src/state/machine-turn.ts";
 import { MACHINE_MARK } from "../packages/kernel/src/story/machine-turn.ts";
 import { parseRecords } from "../packages/kernel/src/measure/status-format.ts";
 import { withTestWorkers } from "../packages/kernel/src/story/test-workers.ts";
@@ -511,9 +511,16 @@ async function main(args: readonly string[]): Promise<number> {
   }
   const checks = new Checks(top.stdout.trim());
   const before = await readChange(checks);
-  const turn = runsTests(before.scope)
-    ? await takeMachineTurn({ home: homedir(), checkout: checks.root, command: "scripts/preflight.ts", env: process.env, print: (line) => void process.stderr.write(`${line}\n`) })
-    : undefined;
+  let turn: MachineTurn | undefined;
+  try {
+    if (runsTests(before.scope)) {
+      turn = await takeMachineTurn({ home: homedir(), checkout: checks.root, command: "scripts/preflight.ts", env: process.env, print: (line) => void process.stderr.write(`${line}\n`) });
+    }
+  } catch (error) {
+    if (!(error instanceof MachineTurnError)) throw error;
+    process.stderr.write(`preflight: ${error.message}\n`);
+    return 1;
+  }
   // Read again after a wait: what the run proves is what stands now.
   const { start, base, scope } = turn === undefined ? before : await readChange(checks);
   // Every command of the steps inherits the mark: a test that runs fx does not wait for the turn this run holds.

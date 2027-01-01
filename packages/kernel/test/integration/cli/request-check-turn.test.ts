@@ -7,7 +7,8 @@ import { runSandboxed } from "../../../src/loop/sandboxed.ts";
 import { exists } from "../../../src/loop/util.ts";
 import { holdTurn, says, turnIsFree, waitingLine, withTurnHome } from "../../support/machine-turn.ts";
 import { endWithin, until, type FxEnd, type RunningFx } from "../../support/signals.ts";
-import { appendLine, git, MATH_FILE, MATH_GOOD, NODE_RUNNER, RED_TEST, RED_TEST_FILE, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+import { commitOnto, setBranch } from "../../support/state-branch.ts";
+import { appendLine, git, jsonLines, MATH_FILE, MATH_GOOD, NODE_RUNNER, RED_TEST, RED_TEST_FILE, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
 // The configuration of the integration tests sets the marker, and these tests are about the wait.
@@ -72,6 +73,11 @@ async function integrate(repo: StoryRepo): Promise<void> {
 }
 
 interface CheckFacts {
+  /** A check whose home folder has a file in the place of `.fx`, and whether it made its worktree. */
+  readonly noTurn: NextCheck & { readonly worktree: boolean };
+  /** The commit that the integration branch got while the second check waited, and the head that this check recorded. */
+  readonly movedTo: string;
+  readonly recorded: unknown;
   /** How a check ended that got `SIGTERM` while it waited. */
   readonly stopped: FxEnd;
   /** The files that the commands of the check had made while the turn was held by another. */
@@ -119,6 +125,13 @@ function checkOnce(): Promise<CheckFacts> {
         const holder = await holdTurn(world);
         const check = ["request", "check", "REQ-010"];
 
+        const badHome = join(repo.root, "..", "bad-home");
+        await mkdir(badHome);
+        await writeFile(join(badHome, ".fx"), "");
+        const without = world.processes.start(check, repo.root, { HOME: badHome });
+        const withoutEnd = await endWithin(without, performance.now(), 60_000);
+        const noTurn = { end: withoutEnd, output: without.output(), worktree: await exists(worktree) };
+
         const first = world.processes.start(check, repo.root, { HOME: world.home });
         await says(first, waitingLine(world, holder));
         const stopped = await endWithin(first, first.signal("SIGTERM"), 10_000);
@@ -129,6 +142,10 @@ function checkOnce(): Promise<CheckFacts> {
         await sleep(2000);
         const early: string[] = [];
         for (const name of [INSTALLED, STARTED]) if (await exists(join(worktree, name))) early.push(name);
+
+        const tip = await git(["rev-parse", `refs/heads/${INTEGRATION}`], repo.root);
+        const movedTo = await commitOnto(repo.root, tip, { "docs/during-the-wait.md": "text\n" }, "a commit during the wait");
+        await setBranch(repo.root, INTEGRATION, movedTo);
 
         holder.signal("SIGKILL");
         let over = false;
@@ -145,6 +162,7 @@ function checkOnce(): Promise<CheckFacts> {
         await says(third, "waiting for the machine turn");
         await writeFile(join(worktree, GO), "");
         const end = await endWithin(second, performance.now(), 120_000);
+        const recorded = (await jsonLines(repo.root, STEPS)).find((record) => record["step"] === "request_checked")?.["head"];
         const afterPass = await finish(third, worktree);
         const freeAfter = await turnIsFree(world.home);
 
@@ -158,7 +176,7 @@ function checkOnce(): Promise<CheckFacts> {
         const failed = await endWithin(failing, performance.now(), 120_000);
         if (failed.code !== 1) throw new Error(`the install did not fail: ${failing.output()}`);
         const afterFailedInstall = await finish(last, worktree);
-        return { stopped, early, freeDuring, freeAfter, end, output: second.output(), afterPass, afterFailedInstall };
+        return { noTurn, movedTo, recorded, stopped, early, freeDuring, freeAfter, end, output: second.output(), afterPass, afterFailedInstall };
       },
       { ".factory/profiles/node-ts.yaml": PROFILE },
     ),
@@ -178,6 +196,18 @@ describe("REQ-086/S-1 a request check takes the turn of the machine", () => {
     // A check of the same request that waited keeps its worktree, whichever way the check before it freed the turn.
     expect.soft(facts.afterPass.end, facts.afterPass.output).toEqual({ code: 0, signal: null });
     expect.soft(facts.afterFailedInstall.end, facts.afterFailedInstall.output).toEqual({ code: 0, signal: null });
+  });
+
+  it("REQ-086/S-1/AC-2 checks and records the commit that stands after the wait", async () => {
+    const { movedTo, recorded, output } = await run();
+    expect(recorded, output).toBe(movedTo);
+  });
+
+  it("REQ-086/S-1/AC-2 ends with the problem MACHINE_TURN, without a worktree, when the turn cannot be taken", async () => {
+    const { noTurn } = await run();
+    expect(noTurn.end, noTurn.output).toEqual({ code: 1, signal: null });
+    expect(noTurn.output).toMatch(/^MACHINE_TURN the turn of the machine cannot be taken in .*bad-home.*FX_MACHINE=skip/m);
+    expect(noTurn.worktree).toBe(false);
   });
 
   it("REQ-086/S-1/AC-2 holds the turn while its tests run", async () => {

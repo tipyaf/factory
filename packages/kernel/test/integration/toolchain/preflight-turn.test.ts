@@ -1,5 +1,5 @@
 /** The preflight and the turn of the machine: who waits, what runs meanwhile, and what the run proves after the wait. */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, describe, expect, it } from "vitest";
@@ -27,6 +27,8 @@ interface PreflightFacts {
   /** The preflight of a change of code. */
   readonly code: { readonly testedEarly: boolean; readonly seen: string; readonly head: string; readonly end: FxEnd; readonly stdout: string; readonly output: string };
   readonly freeAfter: boolean;
+  /** The preflight of the same change with a file in the place of `.fx`, and whether its test step ran. */
+  readonly noTurn: { readonly end: FxEnd; readonly output: string; readonly tested: boolean };
 }
 
 function preflightsOnce(): Promise<PreflightFacts> {
@@ -40,6 +42,13 @@ function preflightsOnce(): Promise<PreflightFacts> {
     const document = { end: documentEnd, output: first.output(), free: await turnIsFree(world.home) };
 
     const { clone, marks } = preflightRepo(SCRIPTS, { ".factory/check-scope.yaml": TABLE }, (folder) => ({ "main.txt": "changed\n", "test/linux.mjs": linuxScript(folder) }));
+    const badHome = join(marks, "bad-home");
+    mkdirSync(badHome);
+    writeFileSync(join(badHome, ".fx"), "");
+    const without = world.processes.start([], clone, { ...env, HOME: badHome }, PREFLIGHT);
+    const withoutEnd = await endWithin(without, performance.now(), 60_000);
+    const noTurn = { end: withoutEnd, output: without.output(), tested: existsSync(join(marks, TESTED)) };
+
     const second = world.processes.start([], clone, env, PREFLIGHT);
     await says(second, waitingLine(world, holder));
     // Time for a step that did not wait to make its file.
@@ -52,7 +61,7 @@ function preflightsOnce(): Promise<PreflightFacts> {
     holder.signal("SIGKILL");
     const end = await endWithin(second, performance.now(), 120_000);
     const seen = existsSync(join(marks, TESTED)) ? readFileSync(join(marks, TESTED), "utf8") : "no test step ran";
-    return { document, code: { testedEarly, seen, head, end, stdout: second.stdout(), output: second.output() }, freeAfter: await turnIsFree(world.home) };
+    return { noTurn, document, code: { testedEarly, seen, head, end, stdout: second.stdout(), output: second.output() }, freeAfter: await turnIsFree(world.home) };
   });
 }
 
@@ -76,6 +85,13 @@ describe("REQ-086/S-1 the preflight and the turn of the machine", () => {
     expect(code.seen, code.output).toBe("skip");
     expect(code.end, code.output).toEqual({ code: 0, signal: null });
     expect(freeAfter).toBe(true);
+  });
+
+  it("REQ-086/S-1/AC-5 stops with exit code 1, before its steps, when the turn cannot be taken", async () => {
+    const { noTurn } = await run();
+    expect(noTurn.end, noTurn.output).toEqual({ code: 1, signal: null });
+    expect(noTurn.output).toMatch(/^preflight: the turn of the machine cannot be taken in .*bad-home.*FX_MACHINE=skip/m);
+    expect(noTurn.tested).toBe(false);
   });
 
   it("REQ-086/S-1/AC-5 proves the commit that stands after the wait", async () => {

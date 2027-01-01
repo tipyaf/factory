@@ -19,13 +19,17 @@ export interface TurnWorld {
   readonly processes: Processes;
 }
 
+/** Whether the real home folder cannot be listed, as inside the sandbox of a command of `fx`. */
+export function realHomeHidden(): Promise<boolean> {
+  return readdir(homedir()).then(() => false, () => true);
+}
+
 /**
  * Makes `home` as visible as the real home folder. Inside a sandbox, `fx` runs a command only when that sandbox hides the home
  * folder (REQ-026/S-3/AC-7): it then gives of this folder the answer that it would give of the real one.
  */
 async function hideAsReal(home: string): Promise<void> {
-  const hidden = await readdir(homedir()).then(() => false, () => true);
-  if (hidden) await chmod(home, 0o300);
+  if (await realHomeHidden()) await chmod(home, 0o300);
 }
 
 /** Gives `fn` a home folder, and ends every process it started. */
@@ -47,9 +51,9 @@ export async function withTurnHome<T>(fn: (world: TurnWorld) => Promise<T>): Pro
   }
 }
 
-/** Starts a process that asks for the turn. `env` is added to an environment without a marker. */
-export function askTurn(world: TurnWorld, command: string, env: Readonly<Record<string, string>> = {}): RunningFx {
-  return world.processes.start([world.home, world.checkout, command], world.checkout, env, HOLDER);
+/** Starts a process that asks for the turn. `env` is added to an environment without a marker; `repeatMs` is the time between two lines of its wait. */
+export function askTurn(world: TurnWorld, command: string, env: Readonly<Record<string, string>> = {}, repeatMs?: number): RunningFx {
+  return world.processes.start([world.home, world.checkout, command, ...(repeatMs === undefined ? [] : [String(repeatMs)])], world.checkout, env, HOLDER);
 }
 
 /** Waits until the output of `running` has `text`; an error with the output when the process ends without it. */

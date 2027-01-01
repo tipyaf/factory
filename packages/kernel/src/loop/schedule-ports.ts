@@ -54,8 +54,8 @@ function lastCharacters(kept: string, chunk: string): string {
   return `${kept}${chunk.split("").filter(printable).join("")}`.slice(-KEPT_CHARACTERS);
 }
 
-/** The last characters of the file behind a descriptor. */
-function tailOf(fd: number): string {
+/** The last characters of the file behind a descriptor, whose own position does not move. */
+export function tailOf(fd: number): string {
   const { size } = fstatSync(fd);
   const buffer = Buffer.alloc(Math.min(size, TAIL_BYTES));
   const read = readSync(fd, buffer, 0, buffer.length, size - buffer.length);

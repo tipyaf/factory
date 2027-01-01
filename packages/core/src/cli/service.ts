@@ -1,17 +1,19 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { readDataPath } from "../db/data-folder.ts";
 import { readList } from "../import/sources.ts";
 import { parseCarried, parseProblemCodes, parseScheduleResult, type Carried, type Outcome } from "../rules/boundary.ts";
 import { dataPathProblems } from "../rules/data-path.ts";
-import { codeState, isRefusal, nextAction, NOTHING_TOLD, personLines, refusalLine, schedulerEnv, startProblems, takenOverEnd, type CodeState, type Installation } from "../rules/service.ts";
+import { codeState, isRefusal, nextAction, NOTHING_TOLD, personLines, refusalLine, schedulerEnv, startProblems, takenOverEnd, turnWaitLines, type CodeState, type Installation } from "../rules/service.ts";
 
 const TICK_MS = 250;
 const STOP_MS = 30_000;
+const READ_BYTES = 65_536;
 /** Holds the pid that a `caffeinate` already watches, across the replacement of the code. */
 const AWAKE = "FACTORY_SERVICE_AWAKE";
 /** Holds the state of the loop across the replacement of the code. */
@@ -109,6 +111,33 @@ function privateFile(path: string): { readonly writer: number; readonly reader: 
   return { writer, reader };
 }
 
+/** The whole lines that a file got since the last read. */
+class GrowingFile {
+  private readonly decoder = new StringDecoder("utf8");
+  private readonly fd: number;
+  private rest = "";
+
+  constructor(fd: number) {
+    this.fd = fd;
+  }
+
+  lines(): string[] {
+    const buffer = Buffer.alloc(READ_BYTES);
+    for (;;) {
+      const count = readSync(this.fd, buffer, 0, buffer.length, null);
+      if (count === 0) break;
+      this.rest += this.decoder.write(buffer.subarray(0, count));
+    }
+    const lines = this.rest.split("\n");
+    this.rest = lines.pop() ?? "";
+    return lines;
+  }
+
+  close(): void {
+    closeSync(this.fd);
+  }
+}
+
 interface Running {
   readonly child: ChildProcess;
   readonly done: Promise<void>;
@@ -121,6 +150,8 @@ class Service {
   private readonly started = readInstallation(this.kernel);
   private code: CodeState = "same";
   private scheduler: Running | undefined;
+  /** What the running scheduler writes to its error output. */
+  private events: GrowingFile | undefined;
   private endedAt: number | null = null;
   private outcome: string | null = null;
   private pausedUntil: number | null = null;
@@ -182,6 +213,7 @@ class Service {
     keepAwake();
     log(`service started, pid ${String(process.pid)}`);
     while (!this.stopping) {
+      this.tellTurnWaits();
       const files = watchedFiles(this.checkout);
       const action = nextAction({
         now: Date.now(),
@@ -222,7 +254,7 @@ class Service {
     const err = privateFile(join(folder, "scheduler.err"));
     // Read through its own descriptor: another service on this folder can replace the path during the run.
     const result = out.reader;
-    closeSync(err.reader);
+    this.events = new GrowingFile(err.reader);
     const own = process.umask(this.options.umask);
     let child: ChildProcess;
     try {
@@ -243,7 +275,14 @@ class Service {
     this.scheduler = { child, done };
   }
 
+  private tellTurnWaits(): void {
+    turnWaitLines(this.events?.lines() ?? []).forEach(log);
+  }
+
   private schedulerEnded(exit: number | null, output: number): void {
+    this.tellTurnWaits();
+    this.events?.close();
+    this.events = undefined;
     const text = readFileSync(output, "utf8");
     closeSync(output);
     const result = parseScheduleResult(text);
