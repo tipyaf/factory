@@ -18,13 +18,12 @@ import { pathsOutsideWritable } from "../story/spec-stage.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
 import { removeInside, writeInside } from "./inside.ts";
 import { readExclude, readKeptExclude, restoreExclude } from "./scope.ts";
-import { removeWorktree, undoHiding } from "./planner.ts";
-import { givenRequest, type GivenRequest } from "./judged-request.ts";
+import { freshWorktree, removeWorktree, undoHiding } from "./planner.ts";
+import { giveRequest, type GivenRequest } from "./judged-request.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { copyStaged } from "./spec-copy.ts";
 import { noFollowAnySupported, platformRefusal, stageRequestFolder, type StagedFile } from "./spec-stage.ts";
-import { linkDependencies } from "./start.ts";
 import { recorded } from "./util.ts";
 import { changedFiles } from "./worktree.ts";
 
@@ -231,12 +230,9 @@ async function runInSandbox(input: DesignerInput, before: string, main: Readonly
   const excludeOriginal = await readKeptExclude(root);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-designer`);
   try {
-    await removeWorktree(root, worktree, branch);
-    await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
-    await linkDependencies(root, worktree);
-    const given = await givenRequest(root, request, before);
+    await freshWorktree(root, worktree, branch, config.mainBranch);
+    const given = await giveRequest(root, worktree, request, before);
     const target = `.factory/requests/${request}`;
-    await writeInside(worktree, `${target}/request.md`, given.file);
     for (const name of DOSSIER_FILES) await removeInside(worktree, `${target}/${name}`);
     for (const [name, content] of bytes) await writeInside(worktree, `${target}/${name}`, content);
     return await runInWorktree(input, before, given, main, worktree);

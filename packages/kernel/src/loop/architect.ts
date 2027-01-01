@@ -1,10 +1,9 @@
-import { readdir, rm } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { gateStatus } from "../gate/run.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
-import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import { checkArchitecture, checkPlanAgainstBreakdown } from "../spec/architecture.ts";
 import { readComponentPathMap, readDecisionsPath } from "../spec/project.ts";
@@ -16,12 +15,11 @@ import { architectChecklistProblems, architectPlan, architectPrompt, architectWr
 import { readLoopConfig } from "../story/config.ts";
 import { ARCHITECT_POLICY, pathsOutsideWritable } from "../story/spec-stage.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
-import { givenRequest, type GivenRequest } from "./judged-request.ts";
+import { giveRequest, type GivenRequest } from "./judged-request.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { amendSpec } from "./amend.ts";
-import { writeInside } from "./inside.ts";
+import { freshWorktree, removeWorktree } from "./planner.ts";
 import { loadPlaybook } from "./red.ts";
-import { linkDependencies } from "./start.ts";
 import { copyStaged } from "./spec-copy.ts";
 import { noFollowAnySupported, platformRefusal, stageRequestFolder, type StagedFile } from "./spec-stage.ts";
 import { recorded } from "./util.ts";
@@ -53,14 +51,6 @@ async function existingPlanFiles(folder: string): Promise<string[]> {
   const checklists = (await readdir(join(folder, "checklists")).catch(() => [])).filter((name) => name === "architecture.yaml");
   const plan = (await nodeFs.readText(join(folder, "architecture.md"))) === undefined ? [] : ["architecture.md"];
   return [...plan, ...proposals.map((name) => `adr/${name}`), ...checklists.map((name) => `checklists/${name}`), ...stories.map((name) => `stories/${name}`)];
-}
-
-async function removeWorktree(root: string, worktree: string, branch: string): Promise<void> {
-  await git(["worktree", "unlock", worktree], root);
-  await git(["worktree", "remove", "--force", "--force", worktree], root);
-  await rm(worktree, { recursive: true, force: true });
-  await git(["worktree", "prune"], root);
-  await git(["branch", "-D", branch], root);
 }
 
 /** Step 6: the staged files are present, the checklist is for this request, and the plan and proposals pass the checker. */
@@ -161,11 +151,8 @@ async function runInSandbox(input: ArchitectInput, before: string, breakdownText
   const branch = `fx/${request}/architect`;
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-architect`);
   try {
-    await removeWorktree(root, worktree, branch);
-    await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
-    await linkDependencies(root, worktree);
-    const given = await givenRequest(root, request, before);
-    await writeInside(worktree, `.factory/requests/${request}/request.md`, given.file);
+    await freshWorktree(root, worktree, branch, config.mainBranch);
+    const given = await giveRequest(root, worktree, request, before);
     return await runInWorktree(input, before, given, breakdownText, worktree);
   } catch (error) {
     return { written: [], problems: [failure("ARCH_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
