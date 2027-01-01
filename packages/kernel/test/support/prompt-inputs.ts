@@ -71,6 +71,7 @@ export const FIX_RED_INPUT: Omit<FixRedPromptInput, "templates"> = {
   findings: [
     {
       title: "Half of an odd number is wrong",
+      detail: "5 gives 2.5.\nThe AC rounds toward zero: 2 is expected.\n",
       severity: "high",
       criterion: "REQ-010/S-1/AC-2",
       proof: { command: "node half-odd-proof.js", output: "expected 2\nreceived 2.5\n\n" },

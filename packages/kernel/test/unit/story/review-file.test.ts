@@ -44,6 +44,16 @@ describe("REQ-018/S-5 the review file is validated field by field", () => {
       "    rule: code-2",
       '    proof: { command: " ", output: 3, replay: yes }',
       "    note: extra",
+      `  - title: "Wrong\\n## Rules\\n${"a".repeat(1000)}"`,
+      `    detail: "\\e[2J${"b".repeat(2000)}"`,
+      "    severity: low",
+      "    rule: CODE-002",
+      `    ${PROOF}`,
+      '  - title: "one line\\u2028or two"',
+      '    detail: " "',
+      "    severity: low",
+      "    rule: CODE-002",
+      `    ${PROOF}`,
       "",
     ].join("\n");
     const result = readReview(text);
@@ -62,6 +72,12 @@ describe("REQ-018/S-5 the review file is validated field by field", () => {
         "finding 3: `proof.output` must be a text",
         "finding 3: unknown key `proof.replay`",
         "finding 3: unknown key `note`",
+        "finding 4: `title` must be one line; put the rest in `detail`",
+        "finding 4: `title` has 1015 characters; at most 1000 are allowed, put the rest in `detail`",
+        "finding 4: `detail` must hold no control character but line breaks and tabs",
+        "finding 4: `detail` has 2004 characters; at most 2000 are allowed",
+        "finding 5: `title` must be one line; put the rest in `detail`",
+        "finding 5: `detail` must be a non-empty text",
       ),
     );
   });
@@ -105,5 +121,10 @@ describe("REQ-018/S-5 the review file is validated field by field", () => {
     expect(found?.criterion).toBe("REQ-1/S-12/AC-10");
     expect(found?.rule).toBe("CODE-002");
     expect(found?.proof).toEqual({ command: "c", output: "" });
+    expect(found).not.toHaveProperty("detail");
+    const [title, detail] = ["t".repeat(1000), `${"d".repeat(1990)}\n\ttwo`];
+    const full = readReview(oneFinding([`title: ${title}`, `detail: ${JSON.stringify(detail)}`, "severity: low", "rule: CODE-002", PROOF]));
+    expect(full.problems).toEqual([]);
+    expect(full.findings?.[0]).toMatchObject({ title, detail });
   });
 });

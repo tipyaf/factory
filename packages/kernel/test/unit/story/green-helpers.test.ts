@@ -72,12 +72,12 @@ describe("REQ-018/S-1 the developer's helpers and prompt sections", () => {
 
   it("REQ-018/S-1/AC-4 the ruling section has its exact lines and a trimmed reason", () => {
     const prompt = greenPrompt({ ...INPUT, ruling: { n: 2, verdict: "rejected", reason: "  The test is right.\n" } });
-    expect(hasLines(prompt, ["", "## Ruling on your dispute", "", "Dispute 2 was rejected.", "", "The test is right."])).toBe(true);
+    expect(hasLines(prompt, ["", "## Ruling on your dispute", "", "Dispute 2 was rejected.", "", "--- BEGIN ruling ---", "The test is right.", "--- END ruling ---"])).toBe(true);
   });
 
   it("REQ-018/S-1/AC-5 the findings section follows the predicted files when there is a finding", () => {
     const prompt = greenPrompt({ ...INPUT, findings: [FINDING] });
-    expect(hasLines(prompt, ["- p/src/math.ts", "", "## Review findings to fix", "", "### Finding 1: Sorts wrong"])).toBe(true);
+    expect(hasLines(prompt, ["- p/src/math.ts", "", "## Review findings to fix", "", "### Finding 1", ""])).toBe(true);
   });
 
   it("REQ-018/S-1/AC-5 no findings section without a finding", () => {

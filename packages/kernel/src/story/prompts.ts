@@ -190,15 +190,22 @@ export function reviewPrompt(input: ReviewPromptInput): string {
     files: shown.files,
     diff: shown.diff,
     missing: waysToRead(shown.missing).map(({ way, paths }) => `For these, ${way}:\n${paths.map((path) => `- ${path}`).join("\n")}\n`).join("\n"),
-    problems: problemLines(input.problems).join("\n"),
+    problems: quoteData("problems", problemLines(input.problems).join("\n")),
   });
 }
 
-/** One block per finding: title, criterion, proof command and output. Pure. */
+/** One block per finding: its criterion, then its title, detail, proof command and output as one quotation. No limit here: an old record still renders. Pure. */
 export function findingLines(findings: readonly ClassifiedFinding[], templates: PromptTemplates): string {
   return findings
     .map((item, index) =>
-      render(templates, "findings", { n: String(index + 1), title: item.title, criterion: item.criterion ?? "(none)", command: item.proof.command, output: tail(item.proof.output).trimEnd() }),
+      render(templates, "findings", {
+        n: String(index + 1),
+        title: neutralise(item.title),
+        detail: neutralise((item.detail ?? "").trimEnd()),
+        criterion: item.criterion ?? "(none)",
+        command: neutralise(item.proof.command),
+        output: neutralise(tail(item.proof.output).trimEnd()),
+      }),
     )
     .join("");
 }
@@ -242,7 +249,7 @@ export function fixRedPrompt(input: FixRedPromptInput): string {
     "story-text": input.storyText.trim(),
     rules: ruleSections(input.rules),
     facts: factSections(input.component, input.runners, input.templates),
-    problems: problemLines(input.problems).join("\n"),
+    problems: quoteData("problems", problemLines(input.problems).join("\n")),
   });
 }
 
@@ -378,16 +385,24 @@ const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interface
 // Characters that show as nothing; white space controls stay, the shape below reads them.
 const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?!\s)\p{Cc}/gu;
 
+/** Every line break that an agent may see as one. */
+export const LINE_BREAK = /\r\n|[\r\n\v\f\u0085\u2028\u2029]/;
+
 /** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
   return text
-    .split(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/)
+    .split(LINE_BREAK)
     .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line.replace(INVISIBLE, "")) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
 
 function quote(path: string, text: string): string {
   return `--- BEGIN ${path} ---\n${neutralise(text.trim())}\n--- END ${path} ---`;
+}
+
+/** A text that an agent wrote or a tool printed, between its own BEGIN and END lines; an empty one stays empty. Pure. */
+export function quoteData(name: string, text: string): string {
+  return text.trim() === "" ? "" : quote(name, text);
 }
 
 /** The prompt of a verifier run that judges the semantic items of a request's architecture gate (REQ-030/S-3). Pure. */

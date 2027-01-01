@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { answerSection, factSections, findingLines, render, ruleSections, type PromptAnswer, type PromptRunner, type PromptTemplates } from "./prompts.ts";
+import { answerSection, factSections, findingLines, quoteData, render, ruleSections, type PromptAnswer, type PromptRunner, type PromptTemplates } from "./prompts.ts";
 import type { ClassifiedFinding } from "./review.ts";
 import type { TestFileResult } from "./red.ts";
 
@@ -125,7 +125,7 @@ export interface GreenPromptInput {
 }
 
 function block(title: string, text: string): string {
-  return `\n\n### ${title}\n\n\`\`\`text\n${tail(text).trimEnd()}\n\`\`\``;
+  return `\n\n### ${title}\n\n${quoteData(title, tail(text)) || "(no output)"}`;
 }
 
 /** The prompt of a developer run (REQ-004/S-5). Pure. */
@@ -143,11 +143,11 @@ export function greenPrompt(input: GreenPromptInput): string {
     ruling: ruling === undefined ? "" : "yes",
     "ruling-n": String(ruling?.n ?? ""),
     "ruling-verdict": ruling?.verdict ?? "",
-    "ruling-reason": ruling?.reason.trim() ?? "",
+    "ruling-reason": quoteData("ruling", ruling?.reason ?? ""),
     answers: answerSection(input.answers, input.templates),
     findings: findingLines(input.findings ?? [], input.templates),
     failures: input.failures.map((check) => block(check.name, check.output)).join(""),
-    "failing-tests": tail(input.failingTests).trimEnd(),
+    "failing-tests": quoteData("story tests", tail(input.failingTests)) || "(no output)",
   });
 }
 
