@@ -25,6 +25,7 @@ import {
   TYPED_ANSWERS,
   withDesignerRepo,
 } from "../../support/designer-repo.ts";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 
 const RUNS = ".factory/state/runs.jsonl";
 
@@ -75,7 +76,7 @@ describe("REQ-032/S-5 the designer's turn runs in a worktree and its files reach
 
       const prompts = await fake.prompts();
       expect(prompts).toHaveLength(2);
-      const lines = (prompts[1] ?? "").split("\n");
+      const lines = withoutCodes(prompts[1] ?? "").split("\n");
       const begin = lines.indexOf(`--- BEGIN ${ANSWERS} ---`);
       const end = lines.indexOf(`--- END ${ANSWERS} ---`);
       expect(begin, prompts[1]).toBeGreaterThanOrEqual(0);
@@ -106,7 +107,7 @@ describe("REQ-032/S-5 the designer's turn runs in a worktree and its files reach
       expect(second.files).not.toContain(QUESTIONS);
       const prompts = await fake.prompts();
       expect(prompts).toHaveLength(2);
-      expect(prompts[1]).not.toContain(`--- BEGIN ${QUESTIONS} ---`);
+      expect(withoutCodes(prompts[1] ?? "")).not.toContain(`--- BEGIN ${QUESTIONS} ---`);
       expect(await exists(join(repo.root, QUESTIONS))).toBe(false);
       expect(await exists(join(repo.root, ANSWERS))).toBe(false);
       const kept = Object.fromEntries(Object.entries(AGENT_FILES).filter(([path]) => path !== QUESTIONS));

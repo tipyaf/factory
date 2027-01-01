@@ -71,6 +71,7 @@ export const FIX_RED_INPUT: Omit<FixRedPromptInput, "templates"> = {
   findings: [
     {
       title: "Half of an odd number is wrong",
+      detail: "5 gives 2.5.\nThe AC rounds toward zero: 2 is expected.\n",
       severity: "high",
       criterion: "REQ-010/S-1/AC-2",
       proof: { command: "node half-odd-proof.js", output: "expected 2\nreceived 2.5\n\n" },
@@ -117,6 +118,12 @@ export const GREEN_FIX_INPUT: Omit<GreenPromptInput, "templates"> = {
   findings: FINDINGS,
   answers: ANSWERS,
   ruling: { n: 2, verdict: "rejected", reason: "  The test follows AC-2.\n" },
+  retry: {
+    kind: "stuck",
+    cause: "code",
+    reason: "Round toward zero in half(), not in its caller.",
+    diagnosis: { cause: "code", summary: "half() returns 2.5 for 5.", recommendation: "Use Math.trunc in half()." },
+  },
 };
 
 const DIFF_HEAD = "diff --git a/packages/demo/src/double.ts b/packages/demo/src/double.ts\n";

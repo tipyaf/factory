@@ -34,7 +34,8 @@ Once per story, after green, you try to break the delivered code and prove each 
 
 ## Outputs
 - `.fx/review.yaml` with `format` and `findings`.
-- Each finding has a `title`, a `severity` (`high`, `medium` or `low`), a `criterion` and/or a `rule`, and a `proof` with a `command` and its `output`.
+- Each finding has a `title` (one line, at most 1000 characters), a `severity` (`high`, `medium` or `low`), a `criterion` and/or a `rule`, and a `proof` with a `command` and its `output`.
+- Add a `detail` (at most 2000 characters) when the title does not say it all: why the code is wrong, and what is expected. The agents that correct the finding read it. A longer title or `detail` refuses the whole file.
 - An empty `findings` list when nothing was proved.
 
 ## Never

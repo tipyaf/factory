@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { defaultRegistry } from "../../../src/cli/commands.ts";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { gate, step } from "../../support/status-facts.ts";
-import { CLONED, line, LOCAL, SPECIFIED, T_GATE, T_LANDED, withStatusRepo } from "../../support/status-repo.ts";
+import { branchFrom, CLONED, line, LOCAL, LOCAL_BRANCH, MAIN_STEPS, requestOf, SPECIFIED, statusDocument, T_GATE, T_LANDED, withStatusRepo } from "../../support/status-repo.ts";
 import { fx, git, STEPS } from "../../support/story-repo.ts";
 
 const WAVES = "docs/bootstrap/03-waves.md";
@@ -76,6 +76,29 @@ describe("fx status check over the documents", () => {
       expect((JSON.parse(edited.stdout) as { problems: readonly { code: string }[] }).problems.map((problem) => problem.code)).toEqual(["EXIT_GATE_STALE"]);
       expect(gated.stdout).toContain(`"problems":[]`);
       expect(gated.code).toBe(0);
+    });
+  });
+
+  it("REQ-044/S-6/AC-3 reads the architecture gate of a request with an open pull request, until all its stories have landed on main", async () => {
+    const built = ["S-1", "S-2"].map((story) => line(step(T_LANDED, `${LOCAL}/${story}`, "landed"))).join("");
+    await withStatusRepo(async ({ root }) => {
+      const names = defaultRegistry()
+        .list()
+        .map((command) => command.name);
+      await write(root, `.factory/requests/${LOCAL}/architecture.md`, "# Plan\n");
+      await consistent(root, names, [`${LOCAL}/S-1`, `${LOCAL}/S-2`]);
+      // The branch holds code that main never gets, as the branch of an amended request does.
+      await branchFrom(root, LOCAL_BRANCH, { [STEPS]: MAIN_STEPS + built + line(step(T_LANDED, LOCAL, "pr_opened")), "src/new.ts": "export {};\n" });
+      const open = await fx(["status", "check", "--json"], root);
+      await appendFile(join(root, STEPS), built);
+      await fx(["plan", "render"], root);
+      await commit(root, "land: the stories of the open request");
+      const states = await fx(["status", "--json"], root);
+      const delivered = await fx(["status", "check", "--json"], root);
+
+      expect(JSON.parse(open.stdout)).toMatchObject({ problems: [{ code: "EXIT_GATE_STALE", path: LOCAL }] });
+      expect(requestOf(statusDocument(states.stdout), LOCAL)).toMatchObject({ state: "pr_open" });
+      expect(delivered.stdout).toContain(`"problems":[]`);
     });
   });
 

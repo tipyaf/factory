@@ -170,7 +170,7 @@ async function designPrompt(root: string, target: string, folder: string, templa
   const absent = read2.find((rule) => rule.text === undefined);
   if (absent !== undefined) return { missing: absent.path };
   const rules = read2.map((rule) => ({ ...rule, text: rule.text ?? "" }));
-  return { prompt: designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "" }, dossier, rules, items, checklistText }) };
+  return { prompt: designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: await judgedRequest(root, target, folder) }, dossier, rules, items, checklistText }) };
 }
 
 /** The sections of `request.md` that a story cites with `request_sections`, in the order cited. */
@@ -189,7 +189,7 @@ async function securityChecklist(root: string, projectText: string): Promise<{ r
   return text === undefined ? undefined : { path, text };
 }
 
-/** `request.md` for the breakdown and plan verdicts, without the spec writer's additions. */
+/** `request.md` for the design, breakdown and plan verdicts, without the spec writer's additions. */
 async function judgedRequest(root: string, request: string, folder: string): Promise<string> {
   const text = (await nodeFs.readText(join(root, folder, "request.md"))) ?? "";
   return requestAsJudged(text, acceptedFromWriter(await readSteps(root), request));

@@ -235,6 +235,21 @@ function disputedTest(
   return { ...test, file, sentence };
 }
 
+/** Most linter messages on the code that a claim lists. */
+const MAX_CLAIM_MESSAGES = 10;
+
+/**
+ * The sentence of a claim on the linter's messages in the code, errors first: a fault there may be what a check reports in
+ * the tests, and nothing else tells the arbiter of it. Empty without a message. Pure.
+ */
+function codeSentence(messages: readonly LintMessage[] = []): string {
+  if (messages.length === 0) return "";
+  const errors = messages.filter((item) => item.severity === "error");
+  const shown = [...errors, ...messages.filter((item) => item.severity !== "error")].slice(0, MAX_CLAIM_MESSAGES).map((item) => `${item.file}:${String(item.line)} ${item.rule}: ${item.message}`);
+  const more = messages.length > shown.length ? `; and ${String(messages.length - shown.length)} more` : "";
+  return ` The linter also reports in the code, which the test author may not edit; when such a message is the cause of the evidence, the test is right (${shown.join("; ")}${more}).`;
+}
+
 export interface ReachDisputeInput {
   readonly target: string;
   readonly name: string;
@@ -247,6 +262,8 @@ export interface ReachDisputeInput {
   readonly supportSources?: Readonly<Record<string, string>>;
   /** The lines of the check output that name a place, by `file:line`. */
   readonly evidence: Readonly<Record<string, string>>;
+  /** Linter messages on the source files the story changed; the claim names them. */
+  readonly inSources?: readonly LintMessage[];
   readonly records: readonly StepRecord[];
   readonly max: number;
 }
@@ -271,7 +288,7 @@ export function reachDispute(input: ReachDisputeInput): Dispute | undefined {
     test: test.file,
     title: test.title,
     criterion: test.criterion,
-    claim: `Opened by the factory: the check ${input.name} fails only in the story's tests, which the developer may not edit. Fix the tests without changing what they prove.${test.sentence}`,
+    claim: `Opened by the factory: the check ${input.name} fails only in the story's tests, which the developer may not edit. Fix the tests without changing what they prove.${codeSentence(input.inSources)}${test.sentence}`,
     evidence: lines.join("\n"),
   };
 }
@@ -290,6 +307,8 @@ export interface LintDisputeInput {
   readonly testLint: readonly LintMessage[];
   /** Linter errors on the source files the story changed, without its warnings. */
   readonly sourceLint: readonly LintMessage[];
+  /** Linter warnings on those files: they hold no dispute back, and the claim names them. */
+  readonly inSources?: readonly LintMessage[];
   /** Text of each story test file, by path. */
   readonly sources: Readonly<Record<string, string>>;
   /** The test file of each support file of the story, by path. */
@@ -326,7 +345,7 @@ export function lintDispute(input: LintDisputeInput): Dispute | undefined {
     criterion: test.criterion,
     claim:
       "Opened by the factory: with the code in place, the linter rejects this story's tests, and the developer may not edit tests. " +
-      `Fix the tests so that they lint clean without changing what they prove.${test.sentence}`,
+      `Fix the tests so that they lint clean without changing what they prove.${codeSentence(input.inSources)}${test.sentence}`,
     evidence: lines.join("\n"),
   };
 }

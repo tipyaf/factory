@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Problem } from "../../../src/spec/read.ts";
 import { architectPlan, architectPrompt, architectWritablePaths } from "../../../src/story/architect.ts";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 
 const REQUEST_TEXT = [
@@ -60,7 +61,7 @@ function prompt(breakdownText?: string): string {
     writablePaths: architectWritablePaths("REQ-010"),
     templates: repoTemplates(),
   };
-  return breakdownText === undefined ? architectPrompt(base) : architectPrompt({ ...base, breakdownText });
+  return withoutCodes(architectPrompt(breakdownText === undefined ? base : { ...base, breakdownText }));
 }
 
 describe("REQ-031/S-6 the architect is given the breakdown and refuses an ungated one", () => {

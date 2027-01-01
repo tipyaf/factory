@@ -58,6 +58,14 @@ describe("REQ-031/S-4 the planner's plan, paths, prompt and steps", () => {
       ).toEqual([code]);
       expect(problems[0]?.message, name).toContain(named);
     }
+    // The check that the four writing agents share: each problem whole, and in order.
+    const path = ".factory/requests/REQ-010/request.md";
+    const code = "BREAKDOWN_WRITE_REQUEST_INVALID";
+    expect(plan(text(FRONT_MATTER, ["## Need", "  ", "## Scope", "", "## Extra"]))).toEqual([
+      { path, line: 14, code, message: "unknown section `Extra`" },
+      { path, line: 10, code, message: "section `Need` has no text" },
+      { path, line: 12, code, message: "section `Scope` has no text" },
+    ]);
     expect(plan(valid, ["checklists/breakdown.yaml", "architecture.md"]).map((item) => item.code)).toEqual(["BREAKDOWN_WRITE_EXISTS"]);
   });
 

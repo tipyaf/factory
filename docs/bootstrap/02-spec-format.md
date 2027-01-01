@@ -460,7 +460,9 @@ reason: The AC says the reason is trimmed; the test was wrong.
 ```yaml
 format: 1
 findings:
-  - title: Retry accepts a reason of spaces only
+  - title: Retry accepts a reason of spaces only   # one line, at most 1000 characters
+    detail: |                           # optional, at most 2000 characters: why it is wrong, what is expected
+      The reason is not trimmed before its length is checked; 10 spaces must be refused.
     severity: high                      # high | medium | low
     criterion: REQ-006/S-2/AC-2         # the AC the bug breaks, and/or
     rule: CODE-002                      # the rule it breaks

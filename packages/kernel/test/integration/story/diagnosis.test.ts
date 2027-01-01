@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CUT, fakeClaude, fx, jsonLines, PROJECT_FILES, RED_TEST_FILE, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 
 const PROJECT = PROJECT_FILES[".factory/project.yaml"] ?? "";
 const ONE_RUN = PROJECT.replace("max_green_runs: 3", "max_green_runs: 1");
@@ -35,6 +36,13 @@ describe("REQ-012/S-4 a stuck story carries its diagnosis", () => {
       expect(existsSync(join(worktree, ".fx", "diagnosis.yaml"))).toBe(false);
       const status = await fx(["story", "status", TARGET], repo.root);
       expect(status.stdout).toContain(SUMMARY);
+      const retried = await fx(["story", "retry", TARGET, "--reason", "Halve in half(), not in its caller.", "--cause", "code"], repo.root);
+      expect(retried.code, retried.stdout + retried.stderr).toBe(0);
+      const again = await fakeClaude(join(repo.root, "..", "fake-again"), [HALF_WRONG, DIAGNOSIS]);
+      await fx(["story", "green", TARGET], repo.root, again.env);
+      const developer = withoutCodes((await again.prompts())[0] ?? "");
+      expect(developer).toContain("--- BEGIN retry reason ---\nHalve in half(), not in its caller.\n--- END retry reason ---");
+      expect(developer).toContain(`Summary: ${SUMMARY}`);
     }, { ".factory/project.yaml": DIAGNOSE });
     await withStoryRepo(async (repo) => {
       await redDone(repo);

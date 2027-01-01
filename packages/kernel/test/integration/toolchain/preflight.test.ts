@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { PROJECT_FILES, REQ, STORY } from "../../support/story-repo.ts";
 import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 
@@ -260,12 +261,27 @@ describe("scripts/preflight.sh", () => {
     expect(expectFailedRun(result, "flaky")).toContain("test/flaky.test.ts");
   });
 
-  it("REQ-043/S-1/AC-4 fails the gates step on a changed story without a specs gate", async () => {
+  it("REQ-043/S-1/AC-4 fails the gates step on a changed story without a specs gate, and on a plan without its gate until the request is on main", async () => {
     const { clone } = fixture({ ".factory/project.yaml": PROJECT_FILES[".factory/project.yaml"] ?? "" });
     const request = `${REQ}/request.md`;
-    commit(clone, { [request]: PROJECT_FILES[request] ?? "", [STORY]: PROJECT_FILES[STORY] ?? "" }, "add a story");
-    const result = await preflight(clone);
-    expect(expectFailedRun(result, "gates")).toContain("REQ-010/S-1");
+    const plan = `${REQ}/architecture.md`;
+    const landed = JSON.stringify({ target: "REQ-010/S-1", step: "landed" });
+    commit(
+      clone,
+      { [request]: PROJECT_FILES[request] ?? "", [STORY]: PROJECT_FILES[STORY] ?? "", [plan]: "# Plan\n", [STEPS_FILE]: `${LINE_1}\n${LINE_2}\n${LINE_3}\n${landed}\n` },
+      "build a story with its plan",
+    );
+    expect(expectFailedRun(await preflight(clone), "gates")).toBe("step gates fail no specs gate: REQ-010/S-1; no architecture gate: REQ-010");
+
+    const fingerprints = { [plan]: fingerprintText("# Plan\n") };
+    const passed = { at: "2026-12-10T09:00:00.000Z", level: "L1", stage: "architecture", target: "REQ-010", result: "pass", problems: [], fingerprints, overridden: false };
+    commit(clone, { ".factory/state/gates.jsonl": `${JSON.stringify(passed)}\n` }, "pass the architecture gate");
+    expect(expectFailedRun(await preflight(clone), "gates")).toBe("step gates fail no specs gate: REQ-010/S-1");
+
+    // The amended plan makes its gate stale, but its request is on main.
+    git(["push", "-q", "origin", "HEAD:main"], clone);
+    commit(clone, { [plan]: "# Plan\n\nAmended.\n" }, "amend the delivered request");
+    expect(expectFailedRun(await preflight(clone), "gates")).toBe("step gates fail no specs gate: REQ-010/S-1");
   });
 
   it("REQ-043/S-1/AC-4 fails the shellcheck step when shellcheck is not on the PATH", async () => {
