@@ -8,7 +8,7 @@ import * as planner from "../../support/planner-repo.ts";
 import * as specWriter from "../../support/spec-write-repo.ts";
 import { fakeClaude, fx, git, jsonLines, RED_TEST, RED_TEST_FILE, TARGET, withStoryRepo, type FakeClaude, type FakeRun } from "../../support/story-repo.ts";
 
-/** Runs agents: macOS only, listed in `scripts/macos-integration-tests.txt`. */
+/** Runs agents: macOS only, as the helper of its repositories shows. */
 
 const RUNS = ".factory/state/runs.jsonl";
 const GATES = ".factory/state/gates.jsonl";

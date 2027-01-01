@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { platformTests } from "../../../src/check/platform-tests.ts";
+import { platformFaults, platformTests, type PlatformSigns } from "../../../src/check/platform-tests.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 
 // The contract: `platformTests(files, signs)` takes the path and the text of each file of the tree, and the three lists of
@@ -19,8 +19,8 @@ interface Computed {
   readonly problems: readonly Problem[];
 }
 
-function compute(files: readonly File[]): Computed {
-  return platformTests(files, SIGNS);
+function compute(files: readonly File[], signs: PlatformSigns = SIGNS): Computed {
+  return platformTests(files, signs);
 }
 
 /** An integration test of this name. */
@@ -29,8 +29,8 @@ const integration = (name: string, text: string): File => ({ path: `${FOLDER}${n
 const line = (why: string, reason: string): string => `// needs-macos (${why}): ${reason}`;
 
 /** The names of the integration tests that need macOS, in the order of the alphabet. */
-function needing(files: readonly File[]): string[] {
-  return compute(files)
+function needing(files: readonly File[], signs: PlatformSigns = SIGNS): string[] {
+  return compute(files, signs)
     .tests.map(({ path }) => path.replace(FOLDER, "").replace(".test.ts", ""))
     .sort();
 }
@@ -126,5 +126,124 @@ describe("REQ-095/S-1 the tests that need macOS", () => {
     ];
     expect(compute(files).problems).toEqual([]);
     expect(needing(files)).toEqual(["direct", "nested", "sign", "through"]);
+  });
+});
+
+// REQ-095/S-2. The contract: `platformFaults(reader, files, signs)` gives what stops one of the three readers, as problems
+// (CODE-002). `signs` is undefined when the table has no `platform_tests`. `files` are the paths and the texts of the tree, and
+// the deleted list is one of them when it is there again.
+type Reader = "guard" | "vitest" | "preflight";
+const READERS: readonly Reader[] = ["guard", "vitest", "preflight"];
+const LIST = "scripts/macos-integration-tests.txt";
+
+function faultsOf(files: readonly File[], signs: PlatformSigns | undefined): Record<Reader, readonly Problem[]> {
+  return { guard: platformFaults("guard", files, signs), vitest: platformFaults("vitest", files, signs), preflight: platformFaults("preflight", files, signs) };
+}
+
+describe("REQ-095/S-2 what is a fault for each reader", () => {
+  const good = [integration("sign", 'run("mac-tool");'), integration("none", "")];
+
+  it("REQ-095/S-2/AC-4 gives no fault for right signs, and the guard alone a fault when the deleted list is there again", () => {
+    expect(faultsOf(good, SIGNS)).toEqual({ guard: [], vitest: [], preflight: [] });
+
+    const { guard, vitest, preflight } = faultsOf([...good, { path: LIST, text: `${FOLDER}sign.test.ts\n` }], SIGNS);
+    expect([vitest, preflight]).toEqual([[], []]);
+    expect(guard).toHaveLength(1);
+    expect(guard[0]?.code).toMatch(/^[A-Z][A-Z_]+$/);
+    expect(guard[0]?.message).toContain(LIST);
+    expect(guard[0]?.message).toMatch(/delete/i);
+    expect(guard[0]?.message).toContain("// needs-macos (");
+  });
+
+  it("REQ-095/S-2/AC-4 gives each reader a fault for a line without a reason and for signs that find nothing", () => {
+    const refused = faultsOf([...good, integration("wrong", line("fails on Linux", ""))], SIGNS);
+    const nothing = faultsOf([integration("none", "")], SIGNS);
+    for (const reader of READERS) {
+      expect(refused[reader].map(({ path }) => path), reader).toEqual([`${FOLDER}wrong.test.ts`]);
+      expect(refused[reader][0]?.message, reader).toContain("reason");
+      expect(nothing[reader], reader).toHaveLength(1);
+      expect(nothing[reader][0]?.message, reader).toContain("find nothing");
+    }
+  });
+
+  it("REQ-095/S-2/AC-4 gives the guard and the configurations a fault for missing signs, and the preflight none", () => {
+    const missing = faultsOf(good, undefined);
+    for (const reader of ["guard", "vitest"] as const) {
+      expect(missing[reader], reader).toHaveLength(1);
+      expect(missing[reader][0]?.message, reader).toMatch(/\bsigns\b.*\bmissing\b|\bmissing\b.*\bsigns\b/i);
+    }
+    expect(missing.preflight).toEqual([]);
+  });
+});
+
+describe("the tests that reach withStoryRepo", () => {
+  const STORY_SIGNS: PlatformSigns = {
+    only: ["sandbox-exec", "/private/tmp"],
+    helpers: ["withStoryRepo"],
+    split: ["skipIf(process.platform", "runIf(process.platform", "expectPlatformRefusal("],
+  };
+  const MODULES: Readonly<Record<string, string>> = {
+    "a.ts": "export async function withStoryRepo<T>(fn) {\n  return fn;\n}\nexport function plain() { return 1; }\n",
+    "b.ts": "export async function withRunRepo(fn) {\n  await withStoryRepo(async (repo) => {});\n}\nexport const MATH = 2;\n",
+    "c.ts": "export function withDeepRepo(fn) {\n  return withRunRepo(fn);\n}\n/** a comment */\nexport function other() { return 3; }\n",
+  };
+  const support = (modules: Readonly<Record<string, string>>): File[] =>
+    Object.entries(modules).map(([name, text]) => ({ path: `packages/kernel/test/support/${name}`, text }));
+
+  /** Those of `names` whose call in an integration test shows that the test needs macOS. */
+  const wrappersAmong = (names: readonly string[], modules: Readonly<Record<string, string>>): string[] =>
+    needing([...support(modules), ...names.map((name) => integration(name, `await ${name}(async () => {});`))], STORY_SIGNS);
+
+  it("REQ-043/S-3/AC-1 exempts a file that branches on the platform whatever its marker", () => {
+    const files = [
+      integration("g", 'it.runIf(process.platform === "darwin")("runs", () => {\n  spawn("sandbox-exec");\n});'),
+      integration("h", 'const dir = "/private/tmp/x";\nexpectPlatformRefusal(result);'),
+      integration("i", 'describe.skipIf(process.platform !== "darwin")("on macOS", () => {\n  withStoryRepo(async (repo) => {});\n});'),
+      integration("story", "await withStoryRepo(async (repo) => {});"),
+    ];
+    expect(needing(files, STORY_SIGNS)).toEqual(["story"]);
+  });
+
+  it("REQ-049/S-6/AC-1 finds the wrappers of withStoryRepo, directly and through another wrapper, sorted by name", () => {
+    expect(wrappersAmong(["withDeepRepo", "withRunRepo", "plain", "other"], MODULES)).toEqual(["withDeepRepo", "withRunRepo"]);
+  });
+
+  it("REQ-049/S-6/AC-1 finds a wrapper whose wrapper is defined in a later module, and an arrow const", () => {
+    const own = {
+      "a-outer.ts": "export const withOuterRepo = async (fn) => {\n  await withInnerRepo(fn);\n};\n",
+      "z-inner.ts": "export async function withInnerRepo(fn) {\n  await withStoryRepo(fn);\n}\n",
+    };
+    expect(wrappersAmong(["withOuterRepo", "withInnerRepo"], own)).toEqual(["withInnerRepo", "withOuterRepo"]);
+  });
+
+  it("REQ-049/S-6/AC-1 rejects a function whose body ends before a call, a definition and a non-exported function", () => {
+    const own = {
+      "d.ts":
+        "export function early() { return 1; }\nconst later = withStoryRepo(async () => {});\n" +
+        "export async function withStoryRepo<T>(fn) {\n  return fn;\n}\n" +
+        "function hidden() {\n  return withStoryRepo(async () => {});\n}\n",
+      "e.ts": "export function quiet() { return 2; }\n/** a comment */\nexport const NOTE = 'withStoryRepo';\n",
+    };
+    expect(wrappersAmong(["early", "later", "hidden", "quiet", "NOTE"], own)).toEqual([]);
+  });
+
+  it("REQ-049/S-6/AC-1 finds a generic arrow const wrapper, with a type parameter list before its parameters", () => {
+    const own = {
+      "f.ts": "export const withGenericRepo = async <T>(fn: () => Promise<T>): Promise<T> => {\n  return withStoryRepo(fn);\n};\n",
+      "g.ts": "export const withCommaRepo = <T,>(fn: () => Promise<T>) => {\n  return withGenericRepo(fn);\n};\n",
+    };
+    expect(wrappersAmong(["withCommaRepo", "withGenericRepo"], own)).toEqual(["withCommaRepo", "withGenericRepo"]);
+  });
+
+  it("REQ-049/S-6/AC-2 reports a file that calls a wrapper once, and none that branches on the platform or calls no wrapper", () => {
+    const files = [
+      ...support(MODULES),
+      integration("a", "await withDeepRepo(async (repo) => {});"),
+      integration("b", "await withRunRepo(async (repo) => {});\nawait withStoryRepo(async (repo) => {});"),
+      integration("c", "await withDeepRepo(async (repo) => {});\nexpectPlatformRefusal(result);"),
+      integration("d", "expect(plain()).toBe(1);"),
+    ];
+    expect(needing(files, STORY_SIGNS)).toEqual(["a", "b"]);
+    expect(compute(files, STORY_SIGNS).tests[0]?.why).toContain("withDeepRepo");
   });
 });

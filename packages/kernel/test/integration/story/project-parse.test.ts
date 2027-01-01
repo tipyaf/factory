@@ -10,7 +10,7 @@ import * as planner from "../../support/planner-repo.ts";
 import * as specWriter from "../../support/spec-write-repo.ts";
 import { fakeClaude, fx, git, jsonLines, PROJECT_FILES, TARGET, withStoryRepo, type FakeClaude } from "../../support/story-repo.ts";
 
-/** Runs agents: macOS only, listed in `scripts/macos-integration-tests.txt`. */
+/** Runs agents: macOS only, as the helper of its repositories shows. */
 
 const RUNS = ".factory/state/runs.jsonl";
 const NOT_PARSED = ".factory/project.yaml does not parse";
