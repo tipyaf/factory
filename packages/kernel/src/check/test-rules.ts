@@ -31,6 +31,8 @@ function regexStarts(source: string, before: Before, slash: number): boolean {
     // `x !` asserts only on the line of `x`.
     if (c === "!" && previous >= 0 && !source.slice(previous + 1, last).includes("\n") && !regexStarts(source, { ...before, last: previous, previous: -1 }, last)) return false;
     if (c === ")") return condition;
+    // The `</` of a closing tag. `testSegments` reads it after REQ-089/S-2.
+    if (c === "<" && slash === last + 1) return false;
     if (c === "}") return block && source.slice(last + 1, slash).includes("\n");
   }
   return startsRegex(source, last);

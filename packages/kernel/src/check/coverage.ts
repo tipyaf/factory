@@ -89,9 +89,8 @@ export function startsRegex(source: string, last: number): boolean {
     // `o.in` and `#in` are members, not keywords; `...typeof` is one.
     return word !== null && REGEX_KEYWORDS.has(word[0]) && !/(?:(?<!\.)\.\s*|#)$/.test(before.slice(0, word.index));
   }
-  // The point of `1.`, and the `</` of a closing tag.
+  // The point of `1.`.
   if (c === "." && /\d/.test(source.charAt(last - 1))) return false;
-  if (c === "<" && source.charAt(last + 1) === "/") return false;
   return !")]}".includes(c);
 }
 
