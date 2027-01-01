@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { proofEnv, withBlockedRegistry } from "../engine/env.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { MACHINE_MARK } from "./machine-turn.ts";
 
 export { REGISTRY_BLOCKED, withBlockedRegistry } from "../engine/env.ts";
 
@@ -329,7 +330,7 @@ export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
     else problems.push(...pathProblems({ home: input.home, paths: [path] }));
   }
   if (problems.length > 0) return { problems };
-  const env = { ...withBlockedRegistry(proofEnv(input.env)), GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: input.tempDir, TMPDIR: input.tempDir };
+  const env = { ...withBlockedRegistry(proofEnv(input.env)), GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: input.tempDir, TMPDIR: input.tempDir, ...MACHINE_MARK };
   if (input.platform === "linux") {
     const unsafe = linuxDestinationProblems(input);
     return unsafe.length > 0 ? { problems: unsafe } : { argv: linuxArgv(input), env };

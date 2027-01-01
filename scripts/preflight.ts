@@ -1,11 +1,14 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { scopeCheck, type Scope } from "../packages/kernel/src/check/check-scope.ts";
 import { readScope } from "../packages/kernel/src/loop/check-scope.ts";
 import { requestStatus } from "../packages/kernel/src/measure/status.ts";
+import { takeMachineTurn } from "../packages/kernel/src/state/machine-turn.ts";
+import { MACHINE_MARK } from "../packages/kernel/src/story/machine-turn.ts";
 import { parseRecords } from "../packages/kernel/src/measure/status-format.ts";
 import { readLoopConfig } from "../packages/kernel/src/story/config.ts";
 import type { StepRecord } from "../packages/kernel/src/story/steps.ts";
@@ -20,6 +23,9 @@ import { integrationTestFiles } from "./test-platform.ts";
  *
  * Exits 0 when every step passes or is skipped for its reason, 1 otherwise, 2 on wrong usage or outside a git repository.
  * Writes nothing in the repository.
+ *
+ * A run with a test step first takes the turn of the machine (packages/kernel/src/state/machine-turn.ts), keeps it until it
+ * ends, and reads the state of git after the wait. Every command of its steps is marked FX_MACHINE=skip.
  *
  * The commit of HEAD and the state of the files are read at the start and again after the last step: `clean` fails when
  * HEAD moved or a file changed in between, or when git cannot read the state of the files. The repeated runs of the changed test files go side by side, the host tests
@@ -473,6 +479,19 @@ async function scopeOf(root: string, base: string, head: string): Promise<Scope 
   return "scope" in read ? read.scope : (read.problems[0]?.message ?? "no scope");
 }
 
+/** The state of git and the kind of the change that a run judges. */
+async function readChange(checks: Checks): Promise<{ readonly start: TreeState; readonly base: string; readonly scope: Scope | string }> {
+  const start = checks.state();
+  const baseOutput = checks.git(["rev-parse", "--verify", "--quiet", "origin/main"]);
+  const base = baseOutput.status === 0 ? baseOutput.stdout.trim() : ZERO_SHA;
+  return { start, base, scope: await scopeOf(checks.root, base, start.head) };
+}
+
+/** Whether the run has a test step: code, a change whose scope is unknown, or documents that tests read. */
+function runsTests(scope: Scope | string): boolean {
+  return typeof scope === "string" || scope.kind === "code" || scope.tests.length > 0;
+}
+
 async function main(args: readonly string[]): Promise<number> {
   if (args.length > 0) {
     process.stderr.write("usage: scripts/preflight.sh (no argument)\n");
@@ -484,12 +503,16 @@ async function main(args: readonly string[]): Promise<number> {
     return 2;
   }
   const checks = new Checks(top.stdout.trim());
-  const start = checks.state();
+  const before = await readChange(checks);
+  const turn = runsTests(before.scope)
+    ? await takeMachineTurn({ home: homedir(), checkout: checks.root, command: "scripts/preflight.ts", env: process.env, print: (line) => void process.stderr.write(`${line}\n`) })
+    : undefined;
+  // Read again after a wait: what the run proves is what stands now.
+  const { start, base, scope } = turn === undefined ? before : await readChange(checks);
+  // Every command of the steps inherits the mark: a test that runs fx does not wait for the turn this run holds.
+  Object.assign(process.env, MACHINE_MARK);
   const head = start.head;
-  const baseOutput = checks.git(["rev-parse", "--verify", "--quiet", "origin/main"]);
-  const base = baseOutput.status === 0 ? baseOutput.stdout.trim() : ZERO_SHA;
   const platform = process.platform;
-  const scope = await scopeOf(checks.root, base, head);
   const kind = typeof scope === "string" ? "code" : scope.kind;
   const needed = (id: string): boolean => typeof scope === "string" || scopeCheck(scope, id).run;
   const step = (id: string, run: () => StepResult): StepResult => (needed(id) ? run() : outcome(id, "skip", NOT_NEEDED));
@@ -515,6 +538,7 @@ async function main(args: readonly string[]): Promise<number> {
   for (const path of end.changes ?? []) process.stderr.write(`preflight: uncommitted at the end of the run: ${path}\n`);
   const steps = [cleanResult(start, end), ...later];
   process.stdout.write(renderBlock(head, base, platform, steps, relied?.relies));
+  await turn?.release();
   return resultOf(steps, platform) === "pass" ? 0 : 1;
 }
 

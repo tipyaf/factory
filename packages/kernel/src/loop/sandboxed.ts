@@ -11,6 +11,7 @@ import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
 import { gated, keepGroup } from "../engine/running.ts";
 import { counted } from "./stopwatch.ts";
+import { MACHINE_MARK } from "../story/machine-turn.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, GIT_FOLDERS, hiddenProblems, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
@@ -297,7 +298,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     const hiddenPaths = options.hidden ?? [];
     const unsupported = hiddenProblems({ platform: process.platform, mode: current.kind === "inherit" ? "inherit" : "profile", hidden: hiddenPaths, used: [] });
     if (unsupported.length > 0) return refuse(unsupported);
-    if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), options.env ?? {}), options.timeoutMs, options.limit);
+    if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), { ...options.env, ...MACHINE_MARK }), options.timeoutMs, options.limit);
     // A worktree that does not exist starts no process: the spawn fails with code 127.
     if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
     const extraWritable = await Promise.all((options.writable ?? []).map(real));
