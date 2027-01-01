@@ -213,24 +213,35 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
   });
 
   it.each([
-    ["ends the wait for a reader that does not read", {}],
-    ["that comes while the progress file is taken away does so too", { progress: "held" }],
-  ])("UN-49 a signal %s", async (_, fault) => {
-    // The command ends at once: the watcher takes its progress file away and then only waits for its reader.
-    const command = ["sh", "-c", 'head -c 5000000 /dev/zero; echo "{}" > "$FX_WATCH_PROGRESS"; printf %s "$FX_WATCH_PROGRESS" > named'];
+    ["ends the wait for a reader that does not read", {}, "cleared"],
+    ["that comes while the progress file is taken away does so too", { progress: "held" }, "cleared"],
+    ["that comes just after the end of the command does so too", { drain: "held" }, "draining"],
+    ["counts for a reader that reads again at once", {}, "cleared", "reads"],
+  ])("UN-49 a signal %s, and nothing the command left behind stays", async (_, fault, waiting, reads?) => {
+    // The command ends at once. What it leaves behind writes the progress file again once the watcher has taken it away
+    // (`cleared`), when the watcher only waits for its reader; each loop gives up after 20 to 30 s.
+    const leftBehind = 'i=0; while [ -e "$FX_WATCH_PROGRESS" ] && [ $i -lt 1000 ]; do i=$((i+1)); sleep 0.02; done; : > cleared; i=0; while [ $i -lt 1000 ]; do echo "{}" > "$FX_WATCH_PROGRESS"; i=$((i+1)); sleep 0.02; done';
+    const command = ["sh", "-c", `echo "{}" > "$FX_WATCH_PROGRESS"; (${leftBehind}) > /dev/null 2>&1 & echo $! > left.pid; printf %s "$FX_WATCH_PROGRESS" > named; head -c 5000000 /dev/zero`];
     const env = { ...process.env, FX_TEST_FAULT: JSON.stringify(fault) };
     const child = spawn(process.execPath, ["--import", fixture("fault.cjs"), WATCHER, "--no-owner", "--record", join(folder, "record.jsonl"), "--", ...command], { cwd: folder, env, stdio: ["ignore", "pipe", "ignore"] });
     child.stdout.pause();
     const exit = once(child, "exit");
-    await until(async () => (await read("named")) !== "", () => child.exitCode !== null, "the end of the command");
-    const progressFile = await read("named");
-    await until(async () => (await stat(progressFile).catch(() => null)) === null, () => child.exitCode !== null, "the wait for the reader");
+    await until(async () => (await readdir(folder)).includes(waiting), () => child.exitCode !== null, "the wait for the reader");
     child.kill("SIGTERM");
+    if (reads !== undefined) child.stdout.resume();
     // It reads after 30 s, so that a watcher that the signal does not end makes the test fail and not hang.
-    const late = setTimeout(() => child.stdout.resume(), 30_000);
-    expect((await exit)[0]).toBe(143);
+    let readLate = false;
+    const late = setTimeout(() => {
+      readLate = true;
+      child.stdout.resume();
+    }, 30_000);
+    const [code] = (await exit) as [number];
     clearTimeout(late);
     child.stdout.destroy();
+    const left = Number(await read("left.pid"));
+    const running = alive(left);
+    if (running) process.kill(left, "SIGKILL");
+    expect({ code, readLate, running, progressFile: await stat(await read("named")).catch(() => null) }).toEqual({ code: 143, readLate: false, running: false, progressFile: null });
   });
 
   it("UN-49 a reader that closed its pipe does not keep the watcher", async () => {
@@ -323,9 +334,10 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
 
   interface Fault {
     readonly table?: "start" | "file" | "once" | "stop" | "between" | { readonly from: number } | { readonly until: number };
-    readonly keep?: true;
+    readonly keep?: true | "until-signal";
     readonly facts?: "silent" | "after-signal";
     readonly progress?: "more" | "lost";
+    readonly reader?: "away";
   }
 
   /** The watcher with a fault put in it from outside (fixtures/watch/fault.cjs). */
@@ -419,6 +431,22 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
     expect(after).toContain("processes still there");
     expect(after).not.toMatch(/ (?:ADVANCING|STILL|UNKNOWN|NO PROGRESS|NO TEST ENDS)\b/);
     expect(await watched.record()).toMatchObject([{ kind: "stop", left: expect.stringContaining("processes still there") as unknown }]);
+  });
+
+  it("UN-49 a signal ends the wait for the reader when the command never started", async () => {
+    const watched = faulty({ reader: "away" }, ["--no-owner"], [join(folder, "no-such-command")]);
+    await until(async () => (await readdir(folder)).includes("waiting"), () => watched.child.exitCode !== null, "the wait for the reader");
+    watched.child.kill("SIGTERM");
+    expect(await watched.exit).toBe(143);
+    expect(await readdir(folder)).not.toContain("read-late");
+  });
+
+  it("UN-49 a signal that comes during a stop for a cause gives the exit code, and the record keeps the cause", async () => {
+    const watched = faulty({ keep: "until-signal" }, ["--no-owner", "--disk-floor-mb", "1e12"], fakeRun("wait"));
+    await until(async () => (await readdir(folder)).includes("kept"), () => watched.child.exitCode !== null, "the stop");
+    watched.child.kill("SIGTERM");
+    expect(await watched.exit).toBe(143);
+    expect(await watched.record()).toMatchObject([{ kind: "stop", cause: "danger", left: null }]);
   });
 
   it("UN-49 facts that arrive during a stop are not recorded, and the stop says which report is missing", async () => {

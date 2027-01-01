@@ -163,6 +163,26 @@ describe("a comment hides no test", () => {
     expect(runtimeSkipLines("f(skip)\n!(a);\nconst b = skip\n!(c);")).toEqual([]);
   });
 
+  it("several `!` in a row, or one after `.call` and the like, are seen as one is", () => {
+    for (const bangs of ["!", "!!", "! !/* why */!"]) {
+      const disabled = [
+        `it${bangs}.only("a", run);`, `it.concurrent${bangs}.skip("a", run);`, `it.extend({})${bangs}.skip("a", run);`, `it${bangs}("a", { skip: true }, run);`,
+        `it${bangs}?.("a", { skip: true }, run);`, `it.concurrent${bangs}("a", { todo: true }, run);`, `it("a", { skip: true }, run)${bangs}.x(1, {});`,
+      ];
+      expect(disabled.filter((form) => disabledTestLines(form).length !== 1), bangs).toEqual([]);
+      const skips = [
+        `ctx.skip${bangs}();`, `ctx["skip"]${bangs}();`, `ctx${bangs}["skip"]();`, `ctx${bangs}.skip();`, `ctx.skip${bangs}?.();`,
+        ...["call", "apply", "bind"].flatMap((name) => [`ctx.skip.${name}${bangs}(ctx);`, `ctx["skip"]${bangs}.${name}${bangs}(ctx);`]),
+      ];
+      expect(skips.filter((form) => runtimeSkipLines(form).length !== 1), bangs).toEqual([]);
+      expect(runtimeSkipLines(`it${bangs}.skip("a", run); it.concurrent${bangs}.skip("b", run);`), bangs).toEqual([]);
+      expect(timeLimitLines(`it${bangs}("a", run, 5);`), bangs).toEqual([1]);
+      expect(timeLimitLines(`beforeEach${bangs}(run, 5);`), bangs).toEqual([1]);
+    }
+    expect(disabledTestLines('it("a", run)\n!!("b", { skip: true });')).toEqual([]);
+    expect(runtimeSkipLines("const b = skip\n!!(c);\nconst d = skip !== (e);")).toEqual([]);
+  });
+
   it("a comment before the modifier chained after a platform block hides it from no one", () => {
     const block = 'describe.runIf(process.platform === "linux")';
     expect(disabledTestLines(`${block}\n  /* why */ .skip("a", run);`, HOST_PATH)).toEqual([2]);
@@ -254,7 +274,10 @@ describe("time limits written on a test or a hook", () => {
       "vi.setConfig({ retry: 1, 'hookTimeout': 5 });",
       'vi.setConfig({\n  // slow\n  "testTimeout": LIMIT,\n});',
       'it("name", () => { const half = total! / 2; }, 5);',
+      'it("name", () => { const half = total!! / 2; }, 5);',
       'it("name", () => { total++ / 2; }, 5);',
+      'it("name", () => { const found = !!/[)]/.test(a); }, 5);',
+      'import { "a b" as c, it as spec } from "vitest";\nspec("name", run, 5);',
       'it("name", () => { "4" / 2; }, 5);',
       'it("name", () => { if (a) /[)]/.test(a); }, 5);',
       'it("name", () => { if (a) { b(); }\n  /[)]/.test(a); }, 5);',
@@ -287,6 +310,9 @@ describe("time limits written on a test or a hook", () => {
       'f(a, \'"testTimeout": 5\');',
       'f(a, // "hookTimeout": 5\n  b);',
       'expect(keys).toEqual(["testTimeout", "hookTimeout"]);',
+      'const text = `import { it as spec } from "vitest"`;\nspec("name", run, 5);',
+      "const text = 'import { it as spec } from \"vitest\"';\nspec(\"name\", run, 5);",
+      'const text = `\nimport * as v from "vitest";\n`;\nv.it("name", run, 5);',
     ];
     expect(cases.filter((text) => timeLimitLines(text).length !== 0)).toEqual([]);
   });

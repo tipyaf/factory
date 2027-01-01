@@ -11,12 +11,14 @@
  * The facts of a run that does not move, and every stop, are added to the record file, one JSON value a line. A stop that
  * comes while facts are still gathered names their report: it is not added.
  * A record that cannot be written is said on stderr and changes nothing else.
- * Ends with the command's exit code, 3 when the watcher stopped it for a cause, 128 and the signal when the watcher
- * received one, or 2 for a wrong usage or a reading that failed at the start; then only once its reader has every byte,
- * or on a signal.
+ * Ends with the command's exit code, 3 when the watcher stopped it for a cause, or 2 for a wrong usage or a reading that
+ * failed at the start; with 128 and the signal, in place of the first two, when the watcher received one (the first, if
+ * there are more). It ends only once its reader has every byte, or on a signal that comes once the command has ended or
+ * when only the reader is waited for: the processes left behind are then ended, and the reader is no longer waited for.
  */
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { constants as fsConstants } from "node:fs";
 import { access, appendFile, readdir, readFile, readlink, rm, stat, statfs } from "node:fs/promises";
 import { constants, loadavg, tmpdir } from "node:os";
@@ -321,18 +323,19 @@ async function endProcesses(): Promise<string | null> {
   }
 }
 
-/** Set once the watcher only clears its files and waits for its reader; a signal then ends that wait. */
-let flushing = false;
+/** Set once the watcher only clears its files and waits for its reader: a signal then begins no stop. */
+let quitting = false;
+/** The exit code of the first signal. The watcher ends with it, whatever it was ending for. */
+let received: number | undefined;
+/** Aborted by a signal that comes once the command has ended, or once `quit` has begun: the reader is no longer waited for. */
+const cutWait = new AbortController();
+const waitCut = once(cutWait.signal, "abort");
 
 const clearProgress = (): Promise<unknown> =>
   Promise.all([progressFile, `${progressFile}.part`].map((file) => rm(file, { force: true }).catch(() => undefined)));
 
-/** Ends once the reader has every byte of the command: `process.exit` drops what the pipe has not taken yet. */
-async function quit(result: number): Promise<never> {
-  // Before the first wait: a signal that comes while the files are cleared would else begin a stop, which waits for the
-  // same reader, and the watcher would end with the code of the command.
-  flushing = true;
-  factsCut.abort();
+/** Done once the reader has every byte of the command: `process.exit` drops what the pipe has not taken yet. */
+async function handOver(): Promise<void> {
   await clearProgress();
   // What the command left behind may write for ever, and that is not waited for.
   child.stdout.destroy();
@@ -350,7 +353,20 @@ async function quit(result: number): Promise<never> {
         }),
     ),
   );
-  process.exit(result);
+}
+
+/** The only end of the watcher once the command has started: a signal shortens it, and never ends the watcher itself. */
+async function quit(result: number): Promise<never> {
+  quitting = true;
+  factsCut.abort();
+  await Promise.race([handOver(), waitCut]);
+  if (cutWait.signal.aborted) {
+    await endProcesses();
+    // After them: a process left behind may write the file again until its end.
+    await clearProgress();
+  }
+  // No wait stands between the check above and here: a signal is either seen by it or comes too late for any code.
+  process.exit(received ?? result);
 }
 
 /**
@@ -374,9 +390,9 @@ function stop(cause: string, fact: string, result: number): Promise<never> {
 
 for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(name, () => {
-    const result = 128 + constants.signals[name];
-    if (flushing) void Promise.all([endProcesses(), clearProgress()]).then(() => process.exit(result));
-    else void stop("signal", `the watcher received ${name}`, result);
+    received ??= 128 + constants.signals[name];
+    if (exited || quitting) cutWait.abort();
+    if (!quitting) void stop("signal", `the watcher received ${name}`, received);
   });
 }
 

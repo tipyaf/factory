@@ -7,15 +7,19 @@ const DISABLED_TEST =
 const CONDITION_HEAD = /(?<![\w$.])(?:if|while|for(?:\s+await)?|with)\s*$/;
 
 /**
- * `startsRegex`, with what the last character does not tell: a division follows a string, `x++` or `x!`, a regex follows
- * the `)` of a condition, and a `}` that ends its line.
+ * `startsRegex`, with what the last character does not tell: a division follows a string, `x++`, `x!` or `x!!`, a regex
+ * follows the `)` of a condition, and a `}` that ends its line.
  */
 function regexStarts(source: string, last: number, slash: number, condition: boolean): boolean {
   const c = source.charAt(last);
   if (last >= 0) {
     if (c === "'" || c === '"' || c === "`") return false;
     if ((c === "+" || c === "-") && source.charAt(last - 1) === c) return false;
-    if (c === "!" && /[^\s]/.test(source.charAt(last - 1)) && !startsRegex(source, last - 1)) return false;
+    if (c === "!") {
+      let before = last - 1;
+      while (source.charAt(before) === "!") before -= 1;
+      if (/[^\s]/.test(source.charAt(before)) && !startsRegex(source, before)) return false;
+    }
     if (c === ")") return condition;
     if (c === "}") return source.slice(last + 1, slash).includes("\n");
   }
@@ -187,8 +191,6 @@ const HOOK_NAMES = ["beforeEach", "afterEach", "beforeAll", "afterAll", "aroundE
 /** Also reached through the context of a test, so after a dot. */
 const TEST_HOOK_NAMES = ["onTestFinished", "onTestFailed"];
 const CHAINED_NAME = /^\s*\??\.\s*([\w$]+)/;
-/** What may stand before the parenthesis of a call or the dot of a member: `it!(…)`, `it!.only`, `it?.(…)`. */
-const ASSERTED = /^(?:[^\S\n]*!(?!=)|\s*\?\.(?=\s*[(<]))/;
 const MODIFIER = /^(?:only|skip|todo|skipIf|runIf)$/;
 /** The two keys of the Vitest settings, written with a value or in their short form (`{ testTimeout }`). */
 const CONFIG_LIMIT = /\b(?:testTimeout|hookTimeout)\s*:(?!\s*0\b)|(?<=[{,]\s*)(?:testTimeout|hookTimeout)(?=\s*[,}])/g;
@@ -203,15 +205,17 @@ const DISABLING_KEY = /(?<=[{,]\s*)(?:only|skip|todo)(?![\w$])(?!\s*:\s*false\s*
 const QUOTED_DISABLING_KEY = /(?<=[{,]\s*)(["'])(?:only|skip|todo)\1\s*:(?!\s*false\s*[,}])/g;
 const VITEST_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*["']vitest["']/g;
 const VITEST_NAMESPACE = /\bimport\s*\*\s*as\s+([\w$]+)\s+from\s*["']vitest["']/g;
-/** An optional `!` after a name, on its line: on the next one it opens another statement. */
-const BANG = String.raw`(?:[^\S\n]*!(?!=))?`;
-/** What calls `skip` after its name: an optional `!`, `.call`, `.apply` or `.bind`, then the parenthesis. */
-const CALLED = String.raw`${BANG}(?:\s*\??\.\s*(?:call|apply|bind)(?![\w$]))?\s*(?:\?\.\s*)?\(`;
+/** Each `!` after a name, if any, on its line: on the next one it opens another statement. */
+const BANGS = String.raw`(?:[^\S\n]*!(?!=))*`;
+/** What may stand before the parenthesis of a call or the dot of a member: `it!(…)`, `it!!.only`, `it?.(…)`, `it!?.(…)`. */
+const ASSERTED = new RegExp(String.raw`^${BANGS}(?:\s*\?\.(?=\s*[(<]))?`);
+/** What calls `skip` after its name: `.call`, `.apply` or `.bind`, or none, then the parenthesis. */
+const CALLED = String.raw`${BANGS}(?:\s*\??\.\s*(?:call|apply|bind)(?![\w$])${BANGS})?\s*(?:\?\.\s*)?\(`;
 const SKIP_CALL = new RegExp(String.raw`(?<![\w$])skip${CALLED}`, "g");
 /** `skip` between brackets: read in `text`, where the name is still there. */
 const BRACKET_SKIP_CALL = new RegExp(String.raw`\[\s*(["'\`])skip\1\s*\]${CALLED}`, "g");
 /** What a bracket follows when it reads a member, and does not open an array. */
-const MEMBER_OF = new RegExp(String.raw`[\w$)\]]${BANG}\s*(?:\?\.\s*)?$`);
+const MEMBER_OF = new RegExp(String.raw`[\w$)\]]${BANGS}\s*(?:\?\.\s*)?$`);
 
 interface Argument {
   readonly start: number;
@@ -267,11 +271,14 @@ function read(source: string, literals?: readonly Literal[]): Read {
   const commented = literals === undefined ? maskStrings(source) : maskLiterals(source, literals, false);
   const text = withoutComments(source, code, commented);
   const names = new Set<string>(TEST_NAMES);
-  for (const [, list = ""] of text.matchAll(VITEST_IMPORT)) {
-    for (const [, alias = ""] of list.matchAll(/(?<![\w$])(?:it|test|describe|suite)\s+as\s+([\w$]+)/g)) names.add(alias);
+  // An import that is code, not the text of a string: the name of the module is only in `text`, the rest is read in `code`.
+  const imports = (pattern: RegExp): { readonly index: number; readonly name: string }[] =>
+    [...text.matchAll(pattern)].filter(({ index }) => code.startsWith("import", index)).map((match) => ({ index: match.index, name: match[1] ?? "" }));
+  for (const { index } of imports(VITEST_IMPORT)) {
+    for (const [, alias = ""] of code.slice(index, code.indexOf("}", index)).matchAll(/(?<![\w$])(?:it|test|describe|suite)\s+as\s+([\w$]+)/g)) names.add(alias);
   }
   const pattern = (all: Iterable<string>): string => [...all].map((name) => name.replaceAll("$", "\\$")).join("|");
-  const imported = [...text.matchAll(VITEST_NAMESPACE)].map(([, name = ""]) => name);
+  const imported = imports(VITEST_NAMESPACE).map(({ name }) => name);
   const namespace = String.raw`(?:(?:${pattern(["vitest", ...imported])})\s*\.\s*)?`;
   // `const slow = test.extend({…})` gives a test another name, which may be extended in its turn. A type may stand
   // before the `=`; it holds no other declaration.
@@ -360,7 +367,7 @@ export function disabledTestLines(source: string, path?: string, literals?: read
     start += (raw[index] ?? "").length + 1;
   });
   const chain = new RegExp(
-    `(?<![\\w$])(?:${file.names})(?:${BANG}\\s*\\??\\.\\s*[\\w$]+)*?${BANG}\\s*\\??\\.\\s*(?:only|skip|todo|skipIf|runIf)(?![\\w$])`,
+    `(?<![\\w$])(?:${file.names})(?:${BANGS}\\s*\\??\\.\\s*[\\w$]+)*?${BANGS}\\s*\\??\\.\\s*(?:only|skip|todo|skipIf|runIf)(?![\\w$])`,
     "g",
   );
   for (const match of readable(file.code).join("\n").matchAll(chain)) found.push(match.index + match[0].length - 1);
@@ -386,7 +393,7 @@ export function disabledTestLines(source: string, path?: string, literals?: read
  */
 export function runtimeSkipLines(source: string, literals?: readonly Literal[]): readonly number[] {
   const file = read(source, literals);
-  const onTest = new RegExp(`(?<![\\w$])(?:${file.names})(?:${BANG}\\s*\\??\\.\\s*[\\w$]+)*${BANG}\\s*\\??\\.\\s*$`);
+  const onTest = new RegExp(`(?<![\\w$])(?:${file.names})(?:${BANGS}\\s*\\??\\.\\s*[\\w$]+)*${BANGS}\\s*\\??\\.\\s*$`);
   const dotted = [...file.code.matchAll(SKIP_CALL)]
     .map((match) => match.index)
     .filter((index) => !onTest.test(file.code.slice(0, index)));
