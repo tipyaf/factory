@@ -131,13 +131,13 @@ export const decidedJournal = (reviewed: string): JournalBuilder =>
     .round({ round: 1, head: reviewed, review: { ...edited(cleanReview(), "files[1].result", "reported"), findings: [HIGH] }, made: { made_by: "run" } })
     .decision(reviewed, { finding: { id: HIGH["id"], print: printOf(HIGH) } });
 
-/** Three rounds on three heads, each a NO-GO for the same medium finding; the answers of round 2 correct it on the third head. */
-export function threeRefusals(first: string, second: string, third: string): JournalBuilder {
-  const named = { id: MEDIUM["id"], print: printOf(MEDIUM) };
-  const review = { ...cleanReview(), rechecks: [{ id: MEDIUM["id"], result: "open", evidence: "It was tried." }], missed_low: [] };
-  const again = (round: number, head: string): RoundInput => ({ round, head, review, earlier: [{ finding: MEDIUM, since: 1, result: "open" }] });
+/** Three rounds on three heads, each a NO-GO for the same finding, a medium one when not given; the answers of round 2 correct it on the third head. */
+export function threeRefusals(first: string, second: string, third: string, finding: Json = MEDIUM): JournalBuilder {
+  const named = { id: finding["id"], print: printOf(finding) };
+  const review = { ...cleanReview(), rechecks: [{ id: finding["id"], result: "open", evidence: "It was tried." }], missed_low: [] };
+  const again = (round: number, head: string): RoundInput => ({ round, head, review, earlier: [{ finding, since: 1, result: "open" }] });
   return new JournalBuilder({ pr: PR })
-    .round({ round: 1, head: first, review: { ...edited(cleanReview(), "files[1].result", "reported"), findings: [MEDIUM] } })
+    .round({ round: 1, head: first, review: { ...edited(cleanReview(), "files[1].result", "reported"), findings: [finding] } })
     .answers(first, second, [{ ...named, answer: "disputed", evidence: "The callers give even numbers only." }])
     .round(again(2, second))
     .answers(second, third, [{ ...named, answer: "corrected", commit: third, changed: "An odd number is tried." }])

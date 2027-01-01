@@ -1,5 +1,5 @@
 import { maskSecrets, secretRules } from "../check/secrets.ts";
-import { branchExists, git, gitOk } from "../git/git.ts";
+import { branchExists, git, gitFailure, gitOk } from "../git/git.ts";
 import type { Problem } from "../spec/read.ts";
 import { strayStoryCommits, strayStoryProblems, type JudgedCommit, type PathRights } from "../story/adopt.ts";
 import { greenWritablePaths } from "../story/green.ts";
@@ -17,7 +17,7 @@ export async function storyRange(context: StoryContext, until: string): Promise<
 export async function pathsOf(context: StoryContext, commit: string): Promise<string[]> {
   const options = ["--format=", "--name-only", "--no-renames", "--remerge-diff", "--root", "--ignore-submodules=none", "-z"];
   const shown = await git(["log", "-1", ...options, commit], context.root);
-  if (shown.code !== 0) throw new Error(`commit ${commit} of ${context.target} cannot be read: ${shown.stderr.trim()}`);
+  if (shown.code !== 0) throw new Error(`commit ${commit} of ${context.target} cannot be read: ${gitFailure(shown)}`);
   return shown.stdout.split("\0").filter((path) => path !== "");
 }
 

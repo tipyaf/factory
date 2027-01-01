@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { undoOnStop, writing } from "../engine/running.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { isStateFile, mergedRecords, planSync, specStays, syncDirty, syncRestored, withMissingLines } from "../story/sync.ts";
@@ -59,7 +59,7 @@ interface Refusal {
 
 async function refusal(root: string, args: readonly string[]): Promise<Refusal | undefined> {
   const result = await git(args, root);
-  return result.code === 0 ? undefined : { command: `git ${args.join(" ")}`, stderr: result.stderr.trim() };
+  return result.code === 0 ? undefined : { command: `git ${args.join(" ")}`, stderr: gitFailure(result) };
 }
 
 /** Takes the local version of `path` out of the way of the move. */
@@ -169,7 +169,7 @@ export async function syncState(root: string, mainBranch: string, options: { rea
   if (branch !== mainBranch) return failed("SYNC_WRONG_BRANCH", `the current branch is \`${branch}\`, not \`${mainBranch}\``);
   if (options.fetched !== true) {
     const fetched = await git(["fetch", "--quiet", "origin"], root);
-    if (fetched.code !== 0) return failed("SYNC_FETCH_FAILED", `git fetch origin failed: ${fetched.stderr.trim()}`);
+    if (fetched.code !== 0) return failed("SYNC_FETCH_FAILED", `git fetch origin failed: ${gitFailure(fetched)}`);
   }
   const target = `origin/${mainBranch}`;
   if ((await git(["merge-base", "--is-ancestor", "HEAD", target], root)).code !== 0) return failed("SYNC_NOT_FAST_FORWARD", `${target} is not a descendant of HEAD`);

@@ -163,7 +163,8 @@ export function unlistedRed(input: AdoptionInput, merges: readonly KernelCommit[
 /** The problem of a commit that would need the kernel's record to be adopted. Pure. */
 export function unrecordedProblem(target: string, { commit, message }: KernelCommit, step: Adoption["step"]): Problem {
   const found = namedCommit(target, { commit, subject: subjectOf(message) });
-  return problem("STORY_BRANCH_MOVED", `${found} has no record that the kernel made it, so ${step} is not adopted; ${TAKE_OFF}`, 1);
+  const advice = step === "green" ? "take the commits on top of it off the story branch, so that its checks run again, then run fx story retry" : TAKE_OFF;
+  return problem("STORY_BRANCH_MOVED", `${found} has no record that the kernel made it, so ${step} is not adopted; ${advice}`, 1);
 }
 
 /** The subject of the commit that a record follows; undefined for a record that follows none. */

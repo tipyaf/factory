@@ -123,7 +123,7 @@ accept:
     reason: "Test of the quoting itself: it runs the command built by ruleCommand with hostile file names and checks what the program receives."
   - rule: shell-through-helper
     path: scripts/merge.ts
-    text: "execFile(command, args, { encoding: \"utf8\", maxBuffer: 64 * 1024 * 1024, timeout: TIMEOUT_MS, ...(cwd === undefined ? {} : { cwd }) }, (error, out, err) => {"
+    text: "execFile(command, args, { encoding: \"utf8\", maxBuffer: 64 * 1024 * 1024, timeout, ...(cwd === undefined ? {} : { cwd }) }, (error, out, err) => {"
     count: 1
     reason: "The helper uses no shell option. One call gives it bash, to run check-records.sh, a script of main beside this one; its only argument is the pull request number, which parseArgs accepts as digits only."
   - rule: shell-through-helper

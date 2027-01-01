@@ -94,6 +94,22 @@ describe("REQ-001 check-tests refuses a time limit (ADR-0076)", () => {
       expect(result.stderr).toContain("time limit on a test or a hook: packages/kernel/test/unit/limited.test.ts:5:");
     }, OMIT);
   });
+
+  it("refuses a test that skips itself, but for the lines it keeps on purpose", async () => {
+    await withTempWorkspace(async (dir) => {
+      // Assembled so that this file holds no line the script refuses.
+      const kept = `if (name === undefined) return ${["context", "skip"].join(".")}();`;
+      await write(dir, "packages/kernel/test/integration/cli/clean.test.ts", `${kept}\n`);
+      expect((await run("node", ["scripts/check-tests.ts"], dir)).code).toBe(0);
+      await write(dir, "packages/kernel/test/integration/cli/clean.test.ts", `${kept}\n${kept}\n`);
+      await write(dir, "packages/kernel/test/unit/other.test.ts", `${kept}\n`);
+      const result = await run("node", ["scripts/check-tests.ts"], dir);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("focused or skipped test: packages/kernel/test/integration/cli/clean.test.ts:2");
+      expect(result.stderr).not.toContain("clean.test.ts:1");
+      expect(result.stderr).toContain("focused or skipped test: packages/kernel/test/unit/other.test.ts:1");
+    }, OMIT);
+  });
 });
 
 describe("REQ-020/S-1 check-tests ignores string literals", () => {

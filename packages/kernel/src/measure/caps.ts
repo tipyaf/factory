@@ -32,12 +32,16 @@ function attemptRuns(runs: readonly RunRecord[], target: string, steps: readonly
   return builds.filter((run) => Date.parse(run.at) >= since);
 }
 
-/** What was spent on a story and on its request, against the caps (ADR-0066). Pure. */
-export function checkCostCaps(runs: readonly RunRecord[], target: string, caps: CostCaps, steps?: readonly StepRecord[]): CostCapCheck {
+/**
+ * What was spent on a story and on its request, against the caps (ADR-0066). Pure. `step` is that of the run about to
+ * start: nothing builds a landed story in a loop any more, so its build cost does not stop the verifier of an amendment.
+ */
+export function checkCostCaps(runs: readonly RunRecord[], target: string, caps: CostCaps, steps?: readonly StepRecord[], step?: string): CostCapCheck {
   const requestId = target.split("/")[0] ?? target;
   const story = spent(attemptRuns(runs, target, steps ?? []));
   const request = spent(runs.filter((run) => run.target === requestId || run.target.startsWith(`${requestId}/`)));
-  if (target !== requestId && caps.story !== null && story >= caps.story) {
+  const amendment = step === "verify" && (steps ?? []).some((record) => record.target === target && record.step === "landed");
+  if (target !== requestId && !amendment && caps.story !== null && story >= caps.story) {
     return { story, request, reached: "story", problem: problem("COST_CAP_REACHED", reachedMessage(target, "story", caps.story, story, " on the build runs of its current attempt"), 1) };
   }
   if (caps.request !== null && request >= caps.request) {

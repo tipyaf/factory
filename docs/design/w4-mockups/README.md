@@ -57,7 +57,7 @@ Two details of the notifications screen are proposals of the mockup, not decisio
 2. **The 10 seconds to cancel an answer are short for some people** (WCAG 2.2.1). Decision 10 answers this: the answer can still change after sending. The specs must say which event makes an answer "used", and the server must refuse a change that arrives after it: the page then shows the "used" state, never a silent loss.
 3. **Factory stopped**: no document says what the real page can still show then. The mockup assumes that reading works and writing does not. To settle in the specs.
 4. **The strip of eight steps needs 840 px.** With less, its words break: at 768 px, and at 1280 px beside the open panel. It then shows two rows of four, by a container query and not by a second threshold.
-5. **Font**: the mockup loads Inter from Google Fonts. The application must serve it itself (SEC-063).
+5. **Font**: the mockup loads nothing from the network. It shows Inter when the machine has it, else the system font. The checks above were made while it still loaded Inter from Google Fonts, and were not made again. The application must serve Inter itself (SEC-063).
 6. **Icons** were redrawn for the mockup. The build copies the Lucide originals with their licence.
 7. **Numbers on the autonomy screen** (20 requests, 10 releases) are invented; nothing was measured.
 8. **Molecules**: 9 of the 10 places are used.

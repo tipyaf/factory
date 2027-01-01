@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { proofEnv } from "../engine/env.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { storyTestFiles } from "../story/red.ts";
 import { inByteOrder, isToolCache, valueDigest, type CheckIdentity } from "../story/check-identity.ts";
@@ -105,9 +105,9 @@ async function basePart(context: StoryContext): Promise<string> {
 
 /** The paths git lists with `-z`; throws when it fails, so that a list is never taken for empty. */
 async function listedByGit(args: readonly string[], cwd: string): Promise<string[]> {
-  const { code, stdout, stderr } = await git(args, cwd);
-  if (code !== 0) throw new Error(`git ${args.join(" ")} failed: ${stderr.trim()}`);
-  return stdout.split("\0").filter((path) => path !== "");
+  const listed = await git(args, cwd);
+  if (listed.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${gitFailure(listed)}`);
+  return listed.stdout.split("\0").filter((path) => path !== "");
 }
 
 /** The files that differ from the merge base, the same before and after a commit of them; a move is both its paths. */

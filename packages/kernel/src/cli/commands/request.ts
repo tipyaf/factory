@@ -99,7 +99,9 @@ async function checkCommandRun(context: CommandContext, root: string, request: s
   const { state } = outcome.run;
   if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks, ...attributionTitles(attribution), acceptance, ...stateFields(state) }) + "\n");
   else context.stdout([...requestCheckLines(request, checks, attribution), `acceptance gate: ${acceptance}`, ...stateLines(request, state, true)].join("\n") + "\n");
-  return passed && acceptance === "pass" && !("problems" in state) ? EXIT.ok : EXIT.problems;
+  // A branch checked out somewhere only leaves the records to commit there: it says nothing about the check.
+  const refused = "problems" in state && state.problems.some((item) => item.code !== "STATE_COMMIT_CHECKED_OUT");
+  return passed && acceptance === "pass" && !refused ? EXIT.ok : EXIT.problems;
 }
 
 async function fixCommandRun(context: CommandContext, root: string, request: string): Promise<number> {

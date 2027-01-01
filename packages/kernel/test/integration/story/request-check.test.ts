@@ -401,6 +401,14 @@ describe("REQ-034/S-1 fx request check commits its record on the integration bra
       const last = JSON.parse((await committedSteps(repo.root, tip)).at(-1) ?? "{}") as Record<string, unknown>;
       expect(last).toMatchObject({ step: "request_checked", target: "REQ-010", head: t, result: "pass" });
       expect(lines(result.stdout)).toContain(`state committed: ${tip.slice(0, 7)}`);
+
+      // The branch is checked out: the records are not committed, and the check keeps its own result.
+      const second = join(repo.root, "..", "second");
+      await git(["worktree", "add", "-q", second, INTEGRATION], repo.root);
+      const refused = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(refused.stdout).toMatch(/^STATE_COMMIT_CHECKED_OUT .*\/second; commit the records there$/m);
+      expect(refused.code, refused.stdout + refused.stderr).toBe(0);
+      expect((await tipOf(repo.root, INTEGRATION)).tip).toBe(tip);
     }, files);
   });
 

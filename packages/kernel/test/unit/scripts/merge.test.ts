@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CI_CHECKS, CODE_CHECKS, logProves, parseArgs, parseGate, preflightProves, refusals, type MergeFacts, type PullFacts } from "../../../../../scripts/merge.ts";
+import { CI_CHECKS, CODE_CHECKS, logProves, parseArgs, parseGate, preflightProves, readSast, refusals, type MergeFacts, type PullFacts } from "../../../../../scripts/merge.ts";
 import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
 
 const SHA = "a".repeat(40);
@@ -7,8 +7,8 @@ const OTHER = "b".repeat(40);
 const CHECKS = [...CI_CHECKS, ...CODE_CHECKS].map((name) => ({ name, conclusion: "SUCCESS", status: "COMPLETED" }));
 const PR: PullFacts = { headRefOid: SHA, state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 1, statusCheckRollup: CHECKS };
 const GO = { path: "verify-pr-12.md", text: `VERDICT GO ${SHA}\n\nNo finding.\n` };
-const CODE: MergeFacts = { pull: "12", reviewGate: { answer: "closed", why: "not measured" }, reviews: [GO], sha: SHA, pr: PR, kind: "code", files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, gate: true, alerts: [], proof: "x.macos.log" };
-const DOCS: MergeFacts = { ...CODE, pr: { ...PR, changedFiles: 2, statusCheckRollup: CHECKS.slice(0, 2) }, kind: "document", files: ["docs/a.md", ".factory/state/runs.jsonl"], behind: 3, alerts: undefined, proof: undefined };
+const CODE: MergeFacts = { pull: "12", reviewGate: { answer: "closed", why: "not measured" }, reviews: [GO], sha: SHA, pr: PR, kind: "code", files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, gate: true, alerts: [], sast: true, proof: "x.macos.log" };
+const DOCS: MergeFacts = { ...CODE, pr: { ...PR, changedFiles: 2, statusCheckRollup: CHECKS.slice(0, 2) }, kind: "document", files: ["docs/a.md", ".factory/state/runs.jsonl"], behind: 3, alerts: undefined, sast: undefined, proof: undefined };
 
 function pull(change: Partial<PullFacts>, base: MergeFacts = CODE): MergeFacts {
   return { ...base, pr: { ...(base.pr ?? PR), ...change } };
@@ -61,6 +61,8 @@ describe("refusals", () => {
     ["an open alert", { ...CODE, alerts: ["#5 a.ts"] }, "open CodeQL alerts: #5 a.ts"],
     ["alerts that are not known", { ...CODE, alerts: "no analysis" }, "CodeQL alerts: no analysis"],
     ["alerts without an answer", { ...CODE, alerts: undefined }, "CodeQL alerts: no answer"],
+    ["a SAST finding", { ...CODE, sast: "a.ts:3 SAST_FINDING" }, "fx check sast on the head: a.ts:3 SAST_FINDING"],
+    ["a head with no SAST answer", { ...CODE, sast: undefined }, "fx check sast on the head: no answer"],
     ["a head behind main", { ...CODE, behind: 1 }, "head is behind main by 1 (merge main, then run CI and the macOS tests again)"],
     ["an unknown distance to main", { ...CODE, behind: undefined }, "head is behind main by ? (merge main, then run CI and the macOS tests again)"],
     ["a problem of the exit check on docs", { ...DOCS, status: "EXIT_ADR_INDEX" }, "fx status check on main + this head: EXIT_ADR_INDEX"],
@@ -132,6 +134,34 @@ describe("the review of the pull request (UN-37)", () => {
     for (const text of ["", "REVIEW GATE pass GO", "REVIEW GATE pass\n", "REVIEW GATE open GO\n", " REVIEW GATE pass GO\n", "REVIEW GATE refused a\nREVIEW GATE pass b\n", "note\nREVIEW GATE closed a\n"]) {
       expect(parseGate(text)).toBeUndefined();
     }
+  });
+});
+
+describe("the SAST scan of a code pull request", () => {
+  const SUMMARY = "0 problems in 1298 files, 110 accepted\n";
+
+  it("is green only when the check scanned files, found nothing and exited 0", () => {
+    expect(readSast({ ok: true, out: `note: the search stopped at depth 3\n${SUMMARY}`, err: "" })).toBe(true);
+  });
+
+  it.each([
+    ["a finding", false, "a.ts:3 SAST_FINDING\n1 problems in 1298 files, 0 accepted\n", ""],
+    ["a failed run that prints a green line", false, SUMMARY, ""],
+    ["a scan of no file", true, "0 problems in 0 files, 0 accepted\n", ""],
+    ["another output", true, "ok\n", ""],
+    ["no Opengrep", false, "SAST_BINARY_MISSING no executable opengrep in PATH\n", ""],
+  ])("says what the check said for %s", (_name, ok, out, err) => {
+    expect(readSast({ ok, out, err })).toBe(out.trim());
+    // A failed process also gives its command line: the findings are what is said.
+    expect(readSast({ ok: false, out, err: "Command failed: node main.ts check sast" })).toBe(out.trim());
+  });
+
+  it("says what the process said when the check printed nothing", () => {
+    expect(readSast({ ok: false, out: "", err: "spawn node ENOENT" })).toBe("spawn node ENOENT");
+  });
+
+  it("says that there is no answer when the check printed nothing", () => {
+    expect(readSast({ ok: true, out: "", err: "" })).toBe("no answer");
   });
 });
 
