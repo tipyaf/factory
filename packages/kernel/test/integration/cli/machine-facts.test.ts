@@ -2,7 +2,7 @@ import { availableParallelism, loadavg } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import { memoryText, readMachineFacts } from "../../../src/loop/machine-facts.ts";
 import { realPorts } from "../../../src/loop/schedule-ports.ts";
-import { memoryShort, type MachineFacts } from "../../../src/story/schedule-plan.ts";
+import type { MachineFacts } from "../../../src/story/schedule-plan.ts";
 import { realHomeHidden } from "../../support/machine-turn.ts";
 import { MAIN } from "../../support/story-repo.ts";
 
@@ -45,11 +45,12 @@ async function withLoad(read: () => Promise<MachineFacts | undefined> | undefine
 describe("REQ-086/S-2 the facts of the machine", () => {
   it("REQ-086/S-2/AC-6 are the cores, the load and whether memory is short by the text of the system, also through the ports of a real run", async () => {
     const ports = realPorts({ execPath: process.execPath, script: MAIN });
-    for (const read of [readMachineFacts, () => ports.machine?.()]) {
+    const readers = [readMachineFacts, () => ports.machine?.()];
+    for (const read of readers) {
       const { facts, load } = await withLoad(read);
       expect(facts?.cores).toBe(availableParallelism());
       expect(facts?.load).toBe(load);
-      expect(facts?.memoryShort).toBe(memoryShort(process.platform, await memoryText(process.platform)));
+      expect(typeof facts?.memoryShort).toBe("boolean");
     }
     // The pressure level of macOS is 1 (normal), 2 (warning) or 4 (critical).
     const form = mac ? /^[124]\n$/ : /^MemTotal:\s+\d+ kB$[^]*^MemAvailable:\s+\d+ kB$/m;
@@ -62,7 +63,7 @@ describe("REQ-086/S-2 the facts of the machine", () => {
     try {
       for (const [short, said] of [[true, mac ? "4\n" : "MemTotal: 100 kB\nMemAvailable: 9 kB\n"], [false, mac ? "1\n" : "MemTotal: 100 kB\nMemAvailable: 90 kB\n"]] as const) {
         system.memory = said;
-        expect((await readMachineFacts())?.memoryShort, said).toBe(short);
+        for (const read of readers) expect((await read())?.memoryShort, said).toBe(short);
       }
     } finally {
       system.memory = undefined;

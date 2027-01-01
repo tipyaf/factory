@@ -153,7 +153,7 @@ describe("REQ-086/S-3 what the report says of a file (PR 292)", () => {
     for (const kind of ["code", "tests"] as const) {
       const found = problems(kind, [unsaid]).find((item) => item.code === (kind === "code" ? "RED_NOT_FAILING" : "TEST_FILE_FAILED"));
       expect(found?.message, kind).toContain(FILE);
-      expect(found?.message, kind).toContain("the report gives no message and no cause; for example, a describe has no test");
+      expect(found?.message, kind).toContain("the report gives no message and no cause; for example, a describe has no test, a hook inside a describe threw or ran out of time, or the worker stopped");
     }
   });
 });
