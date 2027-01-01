@@ -79,9 +79,11 @@ describe("REQ-095/S-1 the tests that need macOS", () => {
       integration("ci", line("not on CI", "hosted CI has no such program")),
       integration("sign", 'run("mac-tool");'),
       integration("none", ""),
+      // The line gives a reason that the text does not show, so a text of `split` does not silence it.
+      integration("split", `${line("fails on Linux", "it runs agents")}\nit.runIf(process.platform === "darwin")("runs", () => {});`),
     ];
     expect(compute(files).problems).toEqual([]);
-    expect(needing(files)).toEqual(["ci", "linux", "sign"]);
+    expect(needing(files)).toEqual(["ci", "linux", "sign", "split"]);
   });
 
   it("REQ-095/S-1/AC-2 refuses a line with another word, without a reason, twice in a file, or beside a sign", () => {
@@ -92,15 +94,19 @@ describe("REQ-095/S-1 the tests that need macOS", () => {
       integration("reason", line("fails on Linux", "")),
       integration("two", `${right}\n${line("not on CI", "it is slow")}`),
       integration("useless", `${right}\nrun("mac-tool");`),
+      integration("colon", right.replace("):", ")")),
     ];
     const { problems } = compute(files);
     const messages = new Map(problems.map((problem) => [problem.path, problem.message]));
-    expect(problems.map((problem) => problem.path).sort()).toEqual(["reason", "two", "useless", "word"].map((name) => `${FOLDER}${name}.test.ts`));
+    expect(problems.map((problem) => problem.path).sort()).toEqual(["colon", "reason", "two", "useless", "word"].map((name) => `${FOLDER}${name}.test.ts`));
     // What is wrong: the word that is not known, the reason, the number of lines, and the sign that says it already.
     expect(messages.get(`${FOLDER}word.test.ts`)).toContain("slow on Linux");
     expect(messages.get(`${FOLDER}reason.test.ts`)).toContain("reason");
     expect(messages.get(`${FOLDER}two.test.ts`)).toMatch(/\b(two|2)\b/);
     expect(messages.get(`${FOLDER}useless.test.ts`)).toContain("mac-tool");
+    // Without the colon, the form is wrong and the word is right: the message gives the form and does not blame the word.
+    expect(messages.get(`${FOLDER}colon.test.ts`)).toMatch(/\(<why>\): <[^>]*reason/);
+    expect(messages.get(`${FOLDER}colon.test.ts`)).not.toContain("is not `fails on Linux`");
     for (const problem of problems) expect(problem.code).toMatch(/^[A-Z][A-Z_]+$/);
   });
 
@@ -108,5 +114,17 @@ describe("REQ-095/S-1 the tests that need macOS", () => {
     const { problems } = compute([integration("none", ""), integration("right", line("fails on Linux", "it runs agents"))]);
     expect(problems.map((problem) => problem.path)).toEqual([undefined]);
     expect(problems[0]?.message).toContain("find nothing");
+  });
+
+  it("REQ-095/S-1/AC-1 sees a call with type arguments, in a test and in a support function", () => {
+    const files = [
+      { path: "packages/kernel/test/support/typed.ts", text: "export async function typed(): Promise<void> {\n  await openMac<string>(read);\n}\n" },
+      integration("direct", "const text = await openMac<string>(read);"),
+      integration("nested", "const texts = await openMac<Map<string, string[]>>(read);"),
+      integration("through", "await typed();"),
+      integration("sign", 'run("mac-tool");'),
+    ];
+    expect(compute(files).problems).toEqual([]);
+    expect(needing(files)).toEqual(["direct", "nested", "sign", "through"]);
   });
 });
