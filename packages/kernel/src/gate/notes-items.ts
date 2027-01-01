@@ -55,7 +55,7 @@ function spacedSections(lines: readonly string[], bodyStart: number): string[] {
   return spaced;
 }
 
-/** `request.md` as the design, breakdown and plan verdicts read it: without what the kernel accepted from the writer. Pure. */
+/** `request.md` as the need, design, breakdown and plan verdicts and the agents before the spec writer read it: without what the kernel accepted from the writer. Pure. */
 export function requestAsJudged(requestText: string, accepted: Accepted): string {
   const read = parseSpecText(requestText);
   if (!read.ok) return requestText;
@@ -76,4 +76,11 @@ export function requestAsJudged(requestText: string, accepted: Accepted): string
     lines.splice(section.heading - 1, section.lines.length + 1, ...replacement);
   }
   return `${spacedSections(lines, read.file.bodyLine - 1).join("\n").trimEnd()}\n`;
+}
+
+/** The text with an empty `Stories` section when it has none: `fx spec check`, which the agents run, asks for the section. Pure. */
+export function withStoriesSection(requestText: string): string {
+  const read = parseSpecText(requestText);
+  if (!read.ok || findSection(read.file, "Stories") !== undefined) return requestText;
+  return `${requestText.trimEnd()}\n\n## Stories\n`;
 }

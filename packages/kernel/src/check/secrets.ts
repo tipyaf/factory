@@ -160,7 +160,6 @@ interface Match {
   readonly end: number;
   readonly detector: string;
   readonly kind: SecretFinding["kind"];
-  readonly fingerprint: string;
 }
 
 function overlaps(a: Match, b: Match): boolean {
@@ -171,8 +170,8 @@ function byPosition(a: Match, b: Match): number {
   return a.start - b.start || b.end - a.end;
 }
 
-function matchOf(start: number, text: string, detector: string, kind: Match["kind"]): Match {
-  return { start, end: start + text.length, detector, kind, fingerprint: secretFingerprint(text) };
+function matchOf(start: number, length: number, detector: string, kind: Match["kind"]): Match {
+  return { start, end: start + length, detector, kind };
 }
 
 /** `text` without the white space and the escaped line breaks at its end. A loop: a regular expression for this is quadratic. */
@@ -187,10 +186,15 @@ function withoutEndBreaks(text: string): string {
   }
 }
 
+/** The slow hash is made only when there is an allow entry to compare it with. */
+function isAllowed(text: string, match: Match, rules: SecretRules): boolean {
+  return rules.allowed.size > 0 && rules.allowed.has(secretFingerprint(text.slice(match.start, match.end)));
+}
+
 function matches(text: string, rules: SecretRules): Match[] {
   const values: Match[] = [];
   for (const { name, value } of rules.known) {
-    for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + value.length)) values.push(matchOf(at, value, name, "variable"));
+    for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + value.length)) values.push(matchOf(at, value.length, name, "variable"));
   }
   const known: Match[] = [];
   for (const match of values.sort(byPosition)) {
@@ -201,12 +205,12 @@ function matches(text: string, rules: SecretRules): Match[] {
     for (const found of text.matchAll(regex)) {
       if (id === "database-url" && PLACEHOLDER.test(found.groups?.["password"] ?? "")) continue;
       // A key body without its footer may end in white space, which is not part of the key.
-      const secret = id === "private-key" ? withoutEndBreaks(found[0]) : found[0];
-      patterns.push(matchOf(found.index, secret, id, "pattern"));
+      const { length } = id === "private-key" ? withoutEndBreaks(found[0]) : found[0];
+      patterns.push(matchOf(found.index, length, id, "pattern"));
     }
   }
   // A pattern match that a known value overlaps is not a finding, but its text must still be masked.
-  return [...known, ...patterns.filter((match) => known.some((value) => overlaps(value, match)) || !rules.allowed.has(match.fingerprint))].sort(byPosition);
+  return [...known, ...patterns.filter((match) => known.some((value) => overlaps(value, match)) || !isAllowed(text, match, rules))].sort(byPosition);
 }
 
 function reported(found: readonly Match[]): Match[] {
@@ -215,10 +219,10 @@ function reported(found: readonly Match[]): Match[] {
 }
 
 function findingsIn(input: SecretInput, found: readonly Match[]): SecretFinding[] {
-  return reported(found).map(({ start, detector, kind, fingerprint }) => ({
+  return reported(found).map(({ start, end, detector, kind }) => ({
     detector,
     kind,
-    fingerprint,
+    fingerprint: secretFingerprint(input.text.slice(start, end)),
     name: input.name,
     file: input.file,
     line: input.line + input.text.slice(0, start).split("\n").length - 1,
@@ -229,8 +233,7 @@ export function findSecrets(inputs: readonly SecretInput[], rules: SecretRules):
   return inputs.flatMap((input) => findingsIn(input, matches(input.text, rules)));
 }
 
-export function maskSecrets(text: string, rules: SecretRules): { readonly text: string; readonly findings: SecretFinding[] } {
-  const found = matches(text, rules);
+function maskedText(text: string, found: readonly Match[]): string {
   const spans: { start: number; end: number; detector: string; kind: Match["kind"] }[] = [];
   for (const match of found) {
     const last = spans.at(-1);
@@ -250,7 +253,17 @@ export function maskSecrets(text: string, rules: SecretRules): { readonly text: 
     masked += `${text.slice(done, span.start)}[masked:${span.detector}]`;
     done = span.end;
   }
-  return { text: masked + text.slice(done), findings: findingsIn({ name: "text", file: false, line: 1, text }, found) };
+  return masked + text.slice(done);
+}
+
+export function maskSecrets(text: string, rules: SecretRules): { readonly text: string; readonly findings: SecretFinding[] } {
+  const found = matches(text, rules);
+  return { text: maskedText(text, found), findings: findingsIn({ name: "text", file: false, line: 1, text }, found) };
+}
+
+/** The text of `maskSecrets` alone, without the slow hash that each finding carries. */
+export function withoutSecrets(text: string, rules: SecretRules): string {
+  return maskedText(text, matches(text, rules));
 }
 
 /** A path of a `+++` line, without git's quoting and `b/` prefix. */

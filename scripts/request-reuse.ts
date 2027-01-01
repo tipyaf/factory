@@ -13,6 +13,7 @@
  * The record is a file of the branch: who can write the branch can write the record, as they can write the block.
  */
 import { spawnSync } from "node:child_process";
+import { matchesGlob } from "node:path";
 
 export const RELIES_PREFIX = "relies request-check";
 
@@ -130,7 +131,6 @@ export interface ReducedRun {
 }
 
 const HOST = /^packages\/[^/]+\/test\/integration\/host\//;
-const MACOS_HOST = /^packages\/(kernel|core)\/test\/integration\/host\/[^/]+\.test\.ts$/;
 
 /** True for a test file the request check does not run: a host test, or a test of the scripts. */
 export function outsideRequestCheck(path: string): boolean {
@@ -148,13 +148,13 @@ export function uncoveredTest(tests: readonly string[], components: readonly str
 
 /**
  * The files to run when the request check is relied on, each once: the host tests and scripts/test. `integration` is every
- * integration test file, `scriptUnit` the unit test files of scripts/test, `macList` scripts/macos-integration-tests.txt.
+ * integration test file, `scriptUnit` the unit test files of scripts/test, `macInclude` the paths and patterns that
+ * vitest.integration.macos.config.ts includes: read from it, so that no second list of the host folders can differ.
  * Undefined, a full run, when a list that cannot be empty is empty.
  */
-export function reducedRun(integration: readonly string[], scriptUnit: readonly string[], macList: readonly string[]): ReducedRun | undefined {
+export function reducedRun(integration: readonly string[], scriptUnit: readonly string[], macInclude: readonly string[]): ReducedRun | undefined {
   const own = integration.filter(outsideRequestCheck);
-  const listed = new Set(macList);
-  const macos = own.filter((path) => listed.has(path) || MACOS_HOST.test(path));
+  const macos = own.filter((path) => macInclude.some((pattern) => matchesGlob(path, pattern)));
   const linux = own.filter((path) => !macos.includes(path));
   return macos.length === 0 || linux.length === 0 || scriptUnit.length === 0 ? undefined : { unit: scriptUnit, linux, macos };
 }

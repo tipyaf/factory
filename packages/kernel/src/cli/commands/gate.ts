@@ -5,13 +5,14 @@ import { gated } from "../../engine/running.ts";
 import { parseReasonAndCause, planOverride } from "../../gate/override.ts";
 import { isStage, semanticItems, STAGES, stagesOf, targetKind, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
-import { fingerprintText } from "../../gate/fingerprint.ts";
+import { specFingerprint } from "../../gate/fingerprint.ts";
 import { fingerprintMatchesPrompt, reusableVerdict, VERDICT_KEY_FORMAT, verdictKey } from "../../gate/verdict-key.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
-import { acceptedFromWriter, noteItems, requestAsJudged } from "../../gate/notes-items.ts";
+import { noteItems } from "../../gate/notes-items.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
 import { noVerdict, unfinishedRun, usagePause } from "../../loop/agent.ts";
 import { loadAgentSettings } from "../../loop/agent-settings.ts";
+import { judgedRequest } from "../../loop/judged-request.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { runVerdict } from "../../loop/verdict-file.ts";
 import { problem } from "../../spec/common.ts";
@@ -26,6 +27,7 @@ import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt,
 import { verifyStep } from "../../story/steps.ts";
 import { VERDICT_FILE } from "../../story/verdict-path.ts";
 import { readRunRecords } from "../../state/runs.ts";
+import { loadSecretRules } from "../../state/secret-rules.ts";
 import { appendStep, readSteps } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel, readSecurityChecklistPath } from "../../spec/project.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
@@ -170,7 +172,7 @@ async function designPrompt(root: string, target: string, folder: string, templa
   const absent = read2.find((rule) => rule.text === undefined);
   if (absent !== undefined) return { missing: absent.path };
   const rules = read2.map((rule) => ({ ...rule, text: rule.text ?? "" }));
-  return { prompt: designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: await judgedRequest(root, target, folder) }, dossier, rules, items, checklistText }) };
+  return { prompt: designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: await readJudgedRequest(root, target, folder) }, dossier, rules, items, checklistText }) };
 }
 
 /** The sections of `request.md` that a story cites with `request_sections`, in the order cited. */
@@ -190,9 +192,8 @@ async function securityChecklist(root: string, projectText: string): Promise<{ r
 }
 
 /** `request.md` for the design, breakdown and plan verdicts, without the spec writer's additions. */
-async function judgedRequest(root: string, request: string, folder: string): Promise<string> {
-  const text = (await nodeFs.readText(join(root, folder, "request.md"))) ?? "";
-  return requestAsJudged(text, acceptedFromWriter(await readSteps(root), request));
+async function readJudgedRequest(root: string, request: string, folder: string): Promise<string> {
+  return judgedRequest(root, request, (await nodeFs.readText(join(root, folder, "request.md"))) ?? "");
 }
 
 interface Judged {
@@ -234,19 +235,21 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const prompt = design !== undefined
     ? design.prompt
     : isBreakdown
-    ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await judgedRequest(root, request, folder), breakdownPath: mainPath, breakdownText: mainText, items, checklistText, checklistPath: `${folder}/checklists/${stage}.yaml` })
+    ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await readJudgedRequest(root, request, folder), breakdownPath: mainPath, breakdownText: mainText, items, checklistText, checklistPath: `${folder}/checklists/${stage}.yaml` })
     : isPlan
-    ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await judgedRequest(root, request, folder), planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
+    ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await readJudgedRequest(root, request, folder), planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
     : isRequest
     ? requestVerdictPrompt({ templates, target, requestPath: mainPath, requestText: mainText, rules, stories: await storyFiles(root, folder), items, checklistText, ...(security !== undefined && asked.includes("security-line-true") ? { securityChecklist: security } : {}) })
     : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText, requestSections: await citedRequestSections(root, folder, parsed.ok ? parsed.file.frontMatter["request_sections"] : undefined) });
   const dependencies = isRequest ? [] : parsed.ok ? parsed.file.frontMatter["depends_on"] : undefined;
   const dependsOn = await Promise.all((Array.isArray(dependencies) ? dependencies.filter((item): item is string => typeof item === "string") : []).map(async (id) => (await nodeFs.readText(join(root, folder, "stories", `${id}.md`))) ?? ""));
-  const key = verdictKey({ format: VERDICT_KEY_FORMAT, prompt, playbook: verifier.body, model: verifier.settings.model ?? "", effort: verifier.settings.effort ?? "", claudeCodeVersion: await pinnedVersion(), dependsOn });
+  const secrets = await loadSecretRules(root);
+  if ("problems" in secrets) return { record: invalidVerdict(record, `the verifier did not run: ${secrets.problems.map((item) => item.message).join("; ")}`) };
+  const key = verdictKey({ format: VERDICT_KEY_FORMAT, prompt, playbook: verifier.body, model: verifier.settings.model ?? "", effort: verifier.settings.effort ?? "", claudeCodeVersion: await pinnedVersion(), dependsOn, secrets: secrets.rules });
   if (!fresh) {
     const gates = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
     const reused = reusableVerdict(gates, await readRunRecords(root), await readSteps(root), stage, target, key);
-    if (reused?.verifier !== undefined && fingerprintMatchesPrompt(record.fingerprints[mainPath], fingerprintText(mainText))) {
+    if (reused?.verifier !== undefined && fingerprintMatchesPrompt(record.fingerprints[mainPath], specFingerprint(mainText))) {
       const runId = reused.verifier.reused_from ?? reused.verifier.run_id;
       const applied = applyVerdict(record, reused.verifier.items, runId);
       return { record: { ...applied, verifier: { ...applied.verifier, key, reused_from: runId } } };

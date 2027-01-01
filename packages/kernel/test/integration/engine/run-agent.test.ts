@@ -7,6 +7,7 @@ import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
 import { secretFingerprint } from "../../../src/check/secrets.ts";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { nextRunId } from "../../../src/measure/record.ts";
+import { quote } from "../../../src/story/prompts.ts";
 import { ALLOW_FILE, GITHUB_SECRET, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
 import { removeSessionFolders } from "../../support/locked-folders.ts";
 import { FIXTURES, fakeClaude, git, jsonLines, PROJECT_FILES, STEPS, SUCCESS_OUTPUT, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
@@ -104,11 +105,11 @@ describe("REQ-057/S-1 no secret reaches the engine", () => {
     await withStoryRepo(async ({ root }) => {
       const fake = await fakeClaude(join(root, "..", "fake"), [{}]);
       Object.assign(process.env, fake.env, { GH_TOKEN: PLAIN_VALUE });
-      const input = { ...INPUT, prompt: `Use ${PLAIN_VALUE}, then ${PLAIN_VALUE} again.`, playbook: `Publish with ${NPM_SECRET}.\nOr ${OTHER_NPM} and ${NPM_SECRET}.` };
+      const input = { ...INPUT, prompt: `Use ${PLAIN_VALUE}, then ${PLAIN_VALUE} again.\n${quote("a.md", `see ${PLAIN_VALUE}`)}`, playbook: `Publish with ${NPM_SECRET}.\nOr ${OTHER_NPM} and ${NPM_SECRET}.` };
       const result = await runAgentOnce({ ...input, root, workdir: root });
       expect(result).toMatchObject({ ok: true, status: "success" });
 
-      expect(await fake.prompts()).toEqual(["Use [masked:GH_TOKEN], then [masked:GH_TOKEN] again."]);
+      expect(await fake.prompts()).toEqual([`Use [masked:GH_TOKEN], then [masked:GH_TOKEN] again.\n${quote("a.md", "see [masked:GH_TOKEN]")}`]);
       const [call] = (await fake.calls()).filter((item) => "prompt" in item);
       expect(call?.["args"]).toContain("Publish with [masked:npm-token].\nOr [masked:npm-token] and [masked:npm-token].");
 

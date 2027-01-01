@@ -1,4 +1,4 @@
-import { fingerprintText } from "../gate/fingerprint.ts";
+import { specFingerprint } from "../gate/fingerprint.ts";
 import { findSection, problem } from "../spec/common.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { answersOf, nextQuestionId } from "./question.ts";
@@ -33,7 +33,7 @@ export function appendNeed(requestText: string, answer: string): NeedAppend {
 export function needFingerprint(requestText: string): string {
   const read = parseSpecText(requestText);
   const section = read.ok ? findSection(read.file, "Need") : undefined;
-  return fingerprintText(section?.lines.join("\n").trim() ?? "");
+  return specFingerprint(section?.lines.join("\n").trim() ?? "");
 }
 
 /** The kept verdict on this text of the Need, if any. */

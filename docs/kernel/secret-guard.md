@@ -62,6 +62,7 @@ Lot 3.0 (REQ-057) adds a second scanner, next to gitleaks. It knows a short list
 | `fx spec amend` | The amended files and the new record lines | The branch does not move |
 | `fx request pr` | The title, the body, and the added lines of each commit to push | No push, no pull request |
 | Each agent run | The prompt and the playbook | The secret is masked, and an `alert` line `secret_in_prompt` is written in `steps.jsonl` |
+| Each hash of a spec text or a prompt in a record of `.factory/state` | The text, before the hash is made | The secret is masked first, so that the record does not help to guess it |
 | CI job `secrets` | The tracked files | The build fails |
 
 The hook needs the Node version of `.nvmrc` and `pnpm install`; without them it refuses the commit.

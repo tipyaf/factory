@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { join, posix } from "node:path";
+import { withoutSecrets } from "../check/secrets.ts";
 import { problem } from "../spec/common.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
@@ -25,6 +26,16 @@ export function fingerprintText(text: string): string {
   return `sha256:${createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex")}`;
 }
 
+/**
+ * `fingerprintText` of a text that people write, for a committed record: its secrets are masked first, by the patterns alone, so
+ * that it is the same on every computer and every day. A fast hash of a text with a password would let the password be guessed.
+ * A change inside what a pattern masks (a whole database URL up to its host, a whole key block) is not seen; `fx check secrets`
+ * refuses such a file.
+ */
+export function specFingerprint(text: string): string {
+  return fingerprintText(withoutSecrets(text.replace(/\r\n/g, "\n"), { known: [], allowed: new Set() }));
+}
+
 /** The files a gate of this target depends on, repository-relative, each listed once. */
 export function upstreamSet(source: UpstreamSource): string[] {
   const folder = `.factory/requests/${source.request}`;
@@ -44,7 +55,7 @@ export async function fingerprintAll(root: string, paths: readonly string[], fs:
   const fingerprints: Record<string, string> = {};
   for (const path of paths) {
     const text = await fs.readText(join(root, path));
-    if (text !== undefined) fingerprints[path] = fingerprintText(text);
+    if (text !== undefined) fingerprints[path] = specFingerprint(text);
   }
   return fingerprints;
 }

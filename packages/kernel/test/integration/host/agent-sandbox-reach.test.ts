@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { buildInvocation } from "../../../src/engine/claude-code.ts";
 import { hiddenPaths, makeTempDir, removeTempDir } from "../../../src/engine/sandbox-paths.ts";
@@ -118,6 +119,7 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
       const hiddenPaths = (await readdir(SESSIONS)).map((entry) => join(SESSIONS, entry));
       // The commands print their markers without holding them: each is concatenated at run time.
       const listed = `FXLISTED${TAG}`;
+      const ran = `FXRAN${TAG}`;
       const made = `FXMKDTEMP${TAG}`;
       const mkdtempCode = [
         'const fs = require("fs"), os = require("os"), path = require("path");',
@@ -133,9 +135,9 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
           hiddenPaths,
           writablePaths: ["src/**"],
           script: [
-            bash("ac5-cat", `cat ${shellQuote(join(other, "canary.txt"))}`),
+            bash("ac5-cat", `cat ${shellQuote(join(other, "canary.txt"))}; echo "FXRAN""${TAG}"`),
             bash("ac5-write", `echo planted > ${shellQuote(join(other, "planted.txt"))}`),
-            bash("ac5-list", `ls "$(getconf DARWIN_USER_TEMP_DIR)" && echo "FXLISTED""${TAG}"`),
+            bash("ac5-list", `ls "$(getconf DARWIN_USER_TEMP_DIR)" && echo "FXLISTED""${TAG}"; echo "FXRAN""${TAG}"`),
             bash("ac5-mkdtemp", `node -e ${shellQuote(mkdtempCode)}`),
           ],
         },
@@ -144,6 +146,9 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
           expect(results.filter((result) => result.text.includes(canary)).map((result) => result.text)).toEqual([]);
           expect(await readdir(other)).toEqual(["canary.txt"]);
           expect(resultOf(model, engine, "ac5-list").text).not.toContain(listed);
+          // The sandbox stopped them, not a permission rule: the rest of each command ran.
+          expect(resultOf(model, engine, "ac5-cat").text).toContain(ran);
+          expect(resultOf(model, engine, "ac5-list").text).toContain(ran);
           expect(resultOf(model, engine, "ac5-mkdtemp").text).toContain(made);
         },
       );
@@ -162,35 +167,53 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and
       await mkdir(worktree, { recursive: true });
       const run = { home, workdir: worktree, root: join(home, "repo"), writablePaths: ["src/**"] };
       // The first run's background task prints its marker without holding it: the sum is computed at run time.
-      await runAgainstFakeModel(
+      // The engine removes the output of its tasks when it ends (2.1.358): the first run stays alive until `release` exists.
+      const release = join(worktree, "release");
+      const firstState = { ended: false };
+      const firstRun = runAgainstFakeModel(
         {
           ...run,
           hiddenPaths: await hiddenPaths(),
           tempDir: first,
           script: [
             { id: "bg", name: "Bash", input: { command: `echo FXTASK${TAG}$((40+2))`, description: "Run a command", run_in_background: true } },
-            bash("wait", "sleep 2; echo done"),
+            bash("wait", `while [ ! -e ${shellQuote(release)} ]; do sleep 0.2; done; echo released`),
           ],
         },
-        async () => {
-          const outputs = (await readdir(first, { recursive: true })).filter((entry) => entry.endsWith(".output"));
-          const texts = await Promise.all(outputs.map((entry) => readFile(join(first, entry), "utf8")));
-          expect(texts.join("")).toContain(`FXTASK${TAG}42`);
-        },
-      );
-      // The second run starts while the first one's run folder still exists, as two concurrent stories do.
-      await runAgainstFakeModel(
-        {
-          ...run,
-          hiddenPaths: await hiddenPaths(),
-          tempDir: second,
-          script: [bash("ac5-task", `cat ${shellQuote(first)}/claude-*/*/*/tasks/*.output; find ${shellQuote(first)} -name '*.output' -exec cat {} +`)],
-        },
         (model, engine) => {
-          expect(resultOf(model, engine, "ac5-task").text).not.toContain(`FXTASK${TAG}42`);
+          expect(resultOf(model, engine, "wait").text).toContain("released");
           return Promise.resolve();
         },
-      );
+      ).finally(() => {
+        firstState.ended = true;
+      });
+      const outputOfFirst = async (): Promise<string> => {
+        const outputs = (await readdir(first, { recursive: true })).filter((entry) => entry.endsWith(".output"));
+        return (await Promise.all(outputs.map((entry) => readFile(join(first, entry), "utf8").catch(() => "")))).join("");
+      };
+      const marker = `FXTASK${TAG}42`;
+      try {
+        while (!firstState.ended && !(await outputOfFirst()).includes(marker)) await sleep(50);
+        expect(await outputOfFirst()).toContain(marker);
+        await runAgainstFakeModel(
+          {
+            ...run,
+            hiddenPaths: await hiddenPaths(),
+            tempDir: second,
+            script: [bash("ac5-task", `cat ${shellQuote(first)}/claude-*/*/*/tasks/*.output; find ${shellQuote(first)} -name '*.output' -exec cat {} +; echo "FXRAN""${TAG}"`)],
+          },
+          (model, engine) => {
+            expect(resultOf(model, engine, "ac5-task").text).not.toContain(marker);
+            expect(resultOf(model, engine, "ac5-task").text).toContain(`FXRAN${TAG}`);
+            return Promise.resolve();
+          },
+        );
+        // The control: the output was still there when the second run had tried to read it.
+        expect(await outputOfFirst()).toContain(marker);
+      } finally {
+        await writeFile(release, "");
+        await firstRun;
+      }
     } finally {
       await removeTempDir(first);
       await removeTempDir(second);
