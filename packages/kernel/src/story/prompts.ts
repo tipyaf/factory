@@ -394,15 +394,24 @@ export function neutralise(text: string): string {
 }
 
 const CODE_SALT = "factory:prompt-quotation:1";
+const codes = new Map<string, string>();
 
 /**
- * A text between its own BEGIN and END lines. Both carry a code made from the text, which the text itself cannot hold, so
- * no line of it closes the quotation (SEC-065). The code is a slow hash: the text may hold a password that is masked in the
- * prompt only later, and a fast hash beside the mask would let it be guessed. Pure.
+ * The code of a quoted text. A slow hash: the text may hold a password that is masked in the prompt only later, and a fast
+ * hash beside the mask would let it be guessed at once. A common password can still be guessed, slowly.
  */
+function quotationCode(text: string): string {
+  const known = codes.get(text);
+  if (known !== undefined) return known;
+  const made = scryptSync(text, CODE_SALT, 16).toString("hex");
+  codes.set(text, made);
+  return made;
+}
+
+/** A text between its own BEGIN and END lines. Both carry a code made from the text, which the text itself cannot hold, so no line of it closes the quotation (SEC-065). Pure. */
 export function quote(name: string, text: string): string {
   const shown = neutralise(text.trim());
-  const code = scryptSync(shown, CODE_SALT, 16).toString("hex");
+  const code = quotationCode(shown);
   return `--- BEGIN ${name} ${code} ---\n${shown}\n--- END ${name} ${code} ---`;
 }
 
