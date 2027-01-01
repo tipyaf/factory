@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { scopeCheck, type Scope } from "../packages/kernel/src/check/check-scope.ts";
 import { readScope } from "../packages/kernel/src/loop/check-scope.ts";
@@ -12,7 +12,7 @@ import type { StepRecord } from "../packages/kernel/src/story/steps.ts";
 import { scanRepository } from "./npx-check.ts";
 import { fullMacosDetail, NOT_NEEDED, skipAllowed, STEP_NAMES, testCounts, type StepStatus } from "./preflight-check.ts";
 import { findReliance, reducedRun, reliesLine, uncoveredTest, type ReducedRun, type Reliance } from "./request-reuse.ts";
-import { integrationTestFiles, readMacosList } from "./test-platform.ts";
+import { integrationTestFiles } from "./test-platform.ts";
 
 /**
  * Runs the cheap checks on the committed head and prints one summary block on stdout (the output of each command goes to
@@ -41,6 +41,15 @@ export interface StepResult {
 }
 
 const ZERO_SHA = "0".repeat(40);
+/** What `pnpm test:macos` takes, from its own config. Loaded only here: the config loads vitest. */
+async function macosInclude(root: string): Promise<readonly string[]> {
+  const loaded = (await import(pathToFileURL(join(root, MACOS_CONFIG)).href)) as { readonly default?: { readonly test?: { readonly include?: readonly string[] } } };
+  const include = loaded.default?.test?.include;
+  if (include === undefined) throw new Error(`${MACOS_CONFIG} includes no file`);
+  return include;
+}
+
+const MACOS_CONFIG = "vitest.integration.macos.config.ts";
 const KERNEL_MAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "packages", "kernel", "src", "cli", "main.ts");
 const SHELLCHECK_MISSING = "shellcheck is not installed (installing it needs the user's OK)";
 
@@ -380,7 +389,7 @@ class Checks {
   }
 
   /** The reliance on a request check and the files left to run, or why the run is a full one. */
-  reuse(head: string, base: string, platform: string): { readonly relies: Reliance; readonly run: ReducedRun } | string {
+  async reuse(head: string, base: string, platform: string): Promise<{ readonly relies: Reliance; readonly run: ReducedRun } | string> {
     if (platform !== "darwin") return "not macOS";
     // The components of origin/main: the check ran with those of the main checkout, never with ones this branch adds.
     const config = this.git(["show", `${base}:.factory/project.yaml`]);
@@ -394,7 +403,7 @@ class Checks {
       const unit = readdirSync(join(this.root, "scripts", "test", "unit"), { recursive: true, encoding: "utf8" })
         .filter((path) => path.endsWith(".test.ts"))
         .map((path) => `scripts/test/unit/${path}`);
-      const run = reducedRun(integrationTestFiles(this.root), unit, readMacosList(this.root));
+      const run = reducedRun(integrationTestFiles(this.root), unit, await macosInclude(this.root));
       return run === undefined ? "no host test or no test of the scripts was found" : { relies: { request: found.request, head: found.head }, run };
     } catch (error) {
       return `the test files are not readable: ${String(error)}`;
@@ -484,7 +493,7 @@ async function main(args: readonly string[]): Promise<number> {
   const kind = typeof scope === "string" ? "code" : scope.kind;
   const needed = (id: string): boolean => typeof scope === "string" || scopeCheck(scope, id).run;
   const step = (id: string, run: () => StepResult): StepResult => (needed(id) ? run() : outcome(id, "skip", NOT_NEEDED));
-  const reuse = kind === "code" ? checks.reuse(head, base, platform) : "only documents changed";
+  const reuse = kind === "code" ? await checks.reuse(head, base, platform) : "only documents changed";
   const relied = typeof reuse === "string" ? undefined : reuse;
   process.stderr.write(typeof reuse === "string" ? `preflight: no reliance on a request check: ${reuse}\n` : `preflight: ${reliesLine(reuse.relies)}\n`);
   // Half a minute: started first, beside the light steps, and awaited before the tests, which load the machine.

@@ -127,9 +127,13 @@ describe("preflight.sh", () => {
     "scripts/check-platform-tests.ts": "",
     "scripts/gate-canaries.ts": "",
     "scripts/macos-integration-tests.txt": "packages/kernel/test/integration/story/mac.test.ts\n",
+    // The list and the folders are those of the config: the preflight keeps no copy of them.
+    "vitest.integration.macos.config.ts":
+      'export default { test: { include: ["packages/kernel/test/integration/story/mac.test.ts", "packages/*/test/integration/host/*.test.ts", "scripts/test/integration/host/*.test.ts"] } };\n',
     "packages/kernel/test/integration/story/mac.test.ts": "",
     "packages/kernel/test/integration/host/sandbox.test.ts": "",
     "packages/kernel/test/integration/host/sub/nested.test.ts": "",
+    "scripts/test/integration/host/watch.test.ts": "",
     "scripts/test/unit/pure.test.ts": "",
   };
 
@@ -155,9 +159,17 @@ describe("preflight.sh", () => {
       "unused",
       "exec vitest run scripts/test/unit/pure.test.ts",
       "exec vitest run -c vitest.integration.config.ts packages/kernel/test/integration/host/sub/nested.test.ts",
-      "exec vitest run -c vitest.integration.config.ts packages/kernel/test/integration/host/sandbox.test.ts",
+      "exec vitest run -c vitest.integration.config.ts packages/kernel/test/integration/host/sandbox.test.ts scripts/test/integration/host/watch.test.ts",
     ];
     expect(calls).toEqual(reduced);
+  });
+
+  it("runs everything when the macOS config gives no files", () => {
+    const { root, checked } = repository({ ...FILES, "vitest.integration.macos.config.ts": "export default {};\n" });
+    recorded(root, record(checked));
+    const { block, calls } = preflight(root);
+    expect(block).not.toContain("relies");
+    expect(calls).toEqual(full);
   });
 
   it("repeats the changed component tests 3 times also when it relies on a request check", () => {
