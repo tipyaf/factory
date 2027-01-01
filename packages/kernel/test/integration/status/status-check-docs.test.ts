@@ -80,7 +80,7 @@ describe("fx status check over the documents", () => {
   });
 
   it("REQ-044/S-6/AC-3 reads the architecture gate of a request with an open pull request, until all its stories have landed on main", async () => {
-    const built = ["S-1", "S-2"].map((story) => line(step(T_LANDED, `${LOCAL}/${story}`, "landed"))).join("");
+    const [first, second] = ["S-1", "S-2"].map((story) => line(step(T_LANDED, `${LOCAL}/${story}`, "landed"))) as [string, string];
     await withStatusRepo(async ({ root }) => {
       const names = defaultRegistry()
         .list()
@@ -88,15 +88,23 @@ describe("fx status check over the documents", () => {
       await write(root, `.factory/requests/${LOCAL}/architecture.md`, "# Plan\n");
       await consistent(root, names, [`${LOCAL}/S-1`, `${LOCAL}/S-2`]);
       // The branch holds code that main never gets, as the branch of an amended request does.
-      await branchFrom(root, LOCAL_BRANCH, { [STEPS]: MAIN_STEPS + built + line(step(T_LANDED, LOCAL, "pr_opened")), "src/new.ts": "export {};\n" });
+      await branchFrom(root, LOCAL_BRANCH, { [STEPS]: MAIN_STEPS + first + second + line(step(T_LANDED, LOCAL, "pr_opened")), "src/new.ts": "export {};\n" });
       const open = await fx(["status", "check", "--json"], root);
-      await appendFile(join(root, STEPS), built);
+      await appendFile(join(root, STEPS), first);
+      await fx(["plan", "render"], root);
+      await commit(root, "land: the first story of the open request");
+      const partly = await fx(["status", "check", "--json"], root);
+      await appendFile(join(root, STEPS), second);
       await fx(["plan", "render"], root);
       await commit(root, "land: the stories of the open request");
       const states = await fx(["status", "--json"], root);
       const delivered = await fx(["status", "check", "--json"], root);
 
       expect(JSON.parse(open.stdout)).toMatchObject({ problems: [{ code: "EXIT_GATE_STALE", path: LOCAL }] });
+      expect((JSON.parse(partly.stdout) as { problems: readonly { code: string; path: string }[] }).problems.map(({ code, path }) => [code, path]).sort()).toEqual([
+        ["EXIT_GATE_STALE", LOCAL],
+        ["EXIT_PARTLY_LANDED_ON_MAIN", LOCAL],
+      ]);
       expect(requestOf(statusDocument(states.stdout), LOCAL)).toMatchObject({ state: "pr_open" });
       expect(delivered.stdout).toContain(`"problems":[]`);
     });

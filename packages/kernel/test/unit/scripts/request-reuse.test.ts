@@ -61,21 +61,31 @@ describe("the files left to run", () => {
     "packages/kernel/test/integration/host/a.test.ts",
     "packages/kernel/test/integration/host/toolchain/b.test.ts",
     "packages/kernel/test/integration/story/c.test.ts",
+    "packages/third/test/integration/host/f.test.ts",
     "scripts/test/integration/d.test.ts",
+    "scripts/test/integration/host/g.test.ts",
   ];
   const scriptUnit = ["scripts/test/unit/e.test.ts"];
 
-  it("are the host tests and the tests of the scripts, each once", () => {
-    expect(reducedRun(integration, scriptUnit, ["packages/kernel/test/integration/story/c.test.ts"])).toEqual({
+  const include = ["packages/kernel/test/integration/story/c.test.ts", "packages/*/test/integration/host/*.test.ts", "scripts/test/integration/host/*.test.ts"];
+
+  it("are the host tests and the tests of the scripts, each once, on macOS those that the macOS config includes", () => {
+    expect(reducedRun(integration, scriptUnit, include)).toEqual({
       unit: scriptUnit,
-      macos: ["packages/core/test/integration/host/serve.test.ts", "packages/kernel/test/integration/host/a.test.ts"],
+      macos: [
+        "packages/core/test/integration/host/serve.test.ts",
+        "packages/kernel/test/integration/host/a.test.ts",
+        "packages/third/test/integration/host/f.test.ts",
+        "scripts/test/integration/host/g.test.ts",
+      ],
       linux: ["packages/kernel/test/integration/host/toolchain/b.test.ts", "scripts/test/integration/d.test.ts"],
     });
   });
 
   it("are not known, a full run, when a list is empty", () => {
-    expect(reducedRun(integration, [], [])).toBeUndefined();
-    expect(reducedRun(["packages/kernel/test/integration/story/c.test.ts"], scriptUnit, [])).toBeUndefined();
+    expect(reducedRun(integration, [], include)).toBeUndefined();
+    expect(reducedRun(integration, scriptUnit, [])).toBeUndefined();
+    expect(reducedRun(["packages/kernel/test/integration/story/c.test.ts"], scriptUnit, include)).toBeUndefined();
   });
 });
 

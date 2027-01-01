@@ -179,9 +179,12 @@ describe("REQ-072/S-3 core usage", () => {
     expect(await usage(home)).toEqual(document);
   });
 
-  it("REQ-072/S-3/AC-4 the main commit of a second checkout of the project comes before the working tree of the first", async () => {
+  it("REQ-072/S-3/AC-4 of two checkouts, a main commit comes before a working tree, then the first listed, also after an import that keeps its last copy", async () => {
+    const pairIn = (home: string): [string, string] => ["one", "two"].map((name) => checkoutWith(home, { name, project: "alpha", runs: [runRecord("REQ-010/S-1", 1)] })) as [string, string];
+
+    // Only the second checkout has the request at main.
     const home = newHome();
-    const [one, two] = ["one", "two"].map((name) => checkoutWith(home, { name, project: "alpha", runs: [runRecord("REQ-010/S-1", 1)] })) as [string, string];
+    const [one, two] = pairIn(home);
     commitToMain(one);
     writeRequest(one, "REQ-010", MIDDLE);
     writeRequest(two, "REQ-010", SMALL);
@@ -191,6 +194,20 @@ describe("REQ-072/S-3 core usage", () => {
     const document = await usage(home);
     expect(groupOfStep(document, "green")).toMatchObject({ size: "S", comparable: true });
     expect(document.facts).toEqual([{ project: "alpha", request: "REQ-010", from: "main" }]);
+
+    // Both checkouts have it at main.
+    const other = newHome();
+    const [first, second] = pairIn(other);
+    writeRequest(first, "REQ-010", SMALL);
+    writeRequest(second, "REQ-010", MIDDLE);
+    for (const checkout of [first, second]) commitToMain(checkout);
+    await importCheckouts(other, [first, second]);
+    expect(groupOfStep(await usage(other), "green")).toMatchObject({ size: "S" });
+
+    appendFileSync(join(first, statePath("runs")), "not json\n");
+    await core(other, ["import"]);
+    const { groups } = usageOf(await core(other, ["--json", "usage"]));
+    expect(groups.map((group) => group.size)).toEqual(["S"]);
   });
 
   it("REQ-072/S-3/AC-4 reads a request at main with as many git commands for thirty stories as for two", async () => {
@@ -327,20 +344,5 @@ describe("REQ-072/S-3 core usage", () => {
     expect([imported(), problems]).toEqual([0, []]);
     const during = values as unknown as UsageDocument;
     expect(during.groups.filter((group) => !group.comparable)).toEqual([]);
-  });
-
-  it("REQ-072/S-3/AC-4 the first listed checkout is read first, also after an import that keeps its last copy", async () => {
-    const home = newHome();
-    const [one, two] = ["one", "two"].map((name) => checkoutWith(home, { name, project: "alpha", runs: [runRecord("REQ-010/S-1", 1)] })) as [string, string];
-    writeRequest(one, "REQ-010", SMALL);
-    writeRequest(two, "REQ-010", MIDDLE);
-    for (const checkout of [one, two]) commitToMain(checkout);
-    await importCheckouts(home, [one, two]);
-    expect(groupOfStep(await usage(home), "green")).toMatchObject({ size: "S" });
-
-    appendFileSync(join(one, statePath("runs")), "not json\n");
-    await core(home, ["import"]);
-    const { groups } = usageOf(await core(home, ["--json", "usage"]));
-    expect(groups.map((group) => group.size)).toEqual(["S"]);
   });
 });
