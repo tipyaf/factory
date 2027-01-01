@@ -70,4 +70,17 @@ describe("REQ-095/S-2 the step flaky follows the computation", () => {
     expect(stepLine(empty.stdout, "flaky")).toMatch(/^step flaky fail\b/);
     expect(empty.stdout + empty.stderr).toContain("find nothing");
   });
+
+  it("REQ-095/S-2/AC-5 off macOS fails on signs that are written but not valid, says the fault and repeats no test that needs macOS", async () => {
+    // Both tables are on `main` already, so the step `scope` does not refuse them.
+    const wrongKey = repoWith("platform_tests:\n  only: [mac-tool]\n  helper: [openMac]\n", { mac: "// mac-tool" });
+    const oldForm = repoWith("platform_tests: scripts/tests.txt\n", { mac: "// mac-tool" });
+    const [key, form] = await Promise.all([preflightOn(wrongKey, "linux"), preflightOn(oldForm, "linux")]);
+    expect(stepLine(key.stdout, "flaky")).toMatch(/^step flaky fail\b/);
+    expect(key.stdout + key.stderr).toContain("unknown key `helper`");
+    expect(stepLine(form.stdout, "flaky")).toMatch(/^step flaky fail\b/);
+    expect(form.stdout + form.stderr).toContain("`platform_tests` must be a mapping");
+    expect([key.code, form.code]).toEqual([1, 1]);
+    expect([ran(wrongKey, "mac"), ran(oldForm, "mac")]).toEqual([0, 0]);
+  });
 });
