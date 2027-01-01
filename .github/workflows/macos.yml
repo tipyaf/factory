@@ -46,5 +46,5 @@ jobs:
           echo "$sha256  $folder/claude" | shasum -a 256 -c -
           chmod +x "$folder/claude"
           echo "$folder" >> "$GITHUB_PATH"
-      # Only the files of scripts/macos-integration-tests.txt.
+      # Only the files of scripts/macos-integration-tests.txt and the few that vitest.integration.macos.config.ts names beside them.
       - run: pnpm test:macos
