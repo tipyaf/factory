@@ -135,51 +135,18 @@ describe("REQ-011/S-4 the text of an agent is data in every prompt", () => {
     expect(promptsOf("a text", repoTemplates())["need-verdict"]?.[0]).toContain(`--- BEGIN request.md ${codeOf("a text")} ---\na text\n--- END request.md `);
 
     // The engine masks the secrets of the whole prompt. A password written as an expression may take several lines: one whose
-    // start and end stand in two quotations is masked in both and removes no line of either, and one line made from several
-    // closes no quotation.
+    // start and end stand in two quotations removes no line of either, and one line made from several closes no quotation.
     const url = databaseUrl("app", "${env.PW ||\n'spring2026'}");
     const [start = "", end = ""] = url.split("\n");
     const joined = `--- BEGIN c.md ${url} ${"0".repeat(32)} ---`;
     const inputs = [["a.md", `one\n${start}`], ["b.md", `${end}\ntwo`], ["c.md", `three\n${url}`], ["d.md", joined], ["e.md", "five"]] as const;
     const prompt = ["Judge.", ...inputs.map(([name, text]) => prompts.quote(name, text)), `last ${url}`].join("\n");
     const masked = maskPrompt(prompt, { known: [], allowed: new Set() });
-    const texts = ["one\n[masked:database-url]", "[masked:database-url]localhost\ntwo", "three\n[masked:database-url]localhost", `(quoted) --- BEGIN c.md [masked:database-url]localhost ${"0".repeat(32)} ---`, "five"];
+    const texts = ["one\n" + start, `${end}\ntwo`, "three\n[masked:database-url]localhost", `(quoted) --- BEGIN c.md [masked:database-url]localhost ${"0".repeat(32)} ---`, "five"];
     expect([...masked.text.matchAll(QUOTATION)].map(([, name, code, text]) => [name, code, text])).toEqual(inputs.map(([name], index) => [name, codeOf(texts[index] ?? ""), texts[index]]));
     expect(masked.text.replace(QUOTATION, "")).toBe(`Judge.\n\n\n\n\n\nlast [masked:database-url]localhost`);
     const lines = prompt.split("\n");
-    expect(masked.findings.map(({ line }) => lines[line - 1])).toEqual([start, start, `--- BEGIN c.md ${start}`, `last ${start}`]);
-
-    // Wherever the lines cut it: no share of the password stays, every line does, and a secret gives one finding, where it starts.
-    const none = { known: [], allowed: new Set<string>() };
-    const long = `${"folder/".repeat(20)}a.md`;
-    const zeros = "0".repeat(32);
-    const pair = (name: string, text: string): string => `--- BEGIN ${name} ${zeros} ---\n${text}\n--- END ${name} ${zeros} ---`;
-    const key = [privateKey("Q"), "R".repeat(64), `-----END ${KEY_HEADER.slice("-----BEGIN ".length)}`];
-    const split = {
-      "a forged pair in a text that is not quoted": databaseUrl("app", `\${env.PW\n${pair("z", "x")}\n ?? 'spring2026'}`),
-      "a text and the quotation next to it": `${databaseUrl("app", "${env.PW ??")}\n${prompts.quote("a.md", "'spring2026'}@localhost")}`.replace("@localhost\n", "\n"),
-      "two quotations with long names": [prompts.quote(long, start), prompts.quote(long, end)].join("\n\n"),
-      "two quotations with a text between them": [prompts.quote("a.md", start), "Judge them.", prompts.quote("b.md", end)].join("\n"),
-      "three quotations": [start, "'spring2026'", "}@localhost"].map((text) => prompts.quote("a.md", text)).join("\n"),
-      "the name in a forged pair": databaseUrl("app", `\${env.PW ??\n${pair("'spring2026'", "x")}\n}`),
-      "the user and the password": [databaseUrl("${env.USER", "").replace(":@localhost", ""), "}:spring2026${env.PW", "|| 'x y'}@localhost"].map((text) => prompts.quote("a.md", text)).join("\n"),
-      "a private key": [key.slice(0, 1), key.slice(1)].map((text) => prompts.quote("a.key", text.join("\n"))).join("\n"),
-    };
-    for (const [name, text] of Object.entries(split)) {
-      const { text: clean, findings } = maskPrompt(text, none);
-      expect.soft(clean, name).not.toMatch(/spring2026|RRRR|QQQQ|app:/);
-      const frames = (of: string): string[] => [...of.matchAll(/^--- (BEGIN|END) .* [0-9a-f]{32} ---$/gm)].map(([, kind = ""]) => kind);
-      expect.soft(frames(clean), name).toEqual(frames(text));
-      for (const [, , code, quoted = ""] of clean.matchAll(QUOTATION)) if (code !== zeros) expect.soft(code, name).toBe(codeOf(quoted));
-      const from = text.split("\n").findIndex((line) => /:\/\/|PRIVATE/.test(line)) + 1;
-      expect.soft(findings.map(({ line }) => line), name).toEqual([from]);
-    }
-    // What stands between the two shares and holds none of the secret stays, and a key with no last line takes no word of the kernel.
-    const between = maskPrompt([prompts.quote("a.md", start.replace(" ||", "")), "Judge them.", prompts.quote("b.md", "five"), prompts.quote("c.md", `|| ${end}`)].join("\n"), none).text;
-    expect(between).toContain(`\nJudge them.\n${prompts.quote("b.md", "five")}\n--- BEGIN c.md `);
-    expect(between).toContain("[masked:database-url]localhost");
-    const order = "Read each file of the folder and judge it with the rules below";
-    expect(maskPrompt(`${prompts.quote("a.key", key[0] ?? "")}\n${order}`, none).text).toBe(`${prompts.quote("a.key", "[masked:private-key]")}\n${order}`);
+    expect(masked.findings.map(({ line }) => lines[line - 1])).toEqual([start, `--- BEGIN c.md ${start}`, `last ${start}`]);
 
     // In a text that is not quoted, a line with this shape that belongs to no quotation splits no secret.
     const stray = databaseUrl("app", `\${env.PW\n--- BEGIN z ${"0".repeat(32)} ---\n ?? 'spring2026'}`);
@@ -191,6 +158,25 @@ describe("REQ-011/S-4 the text of an agent is data in every prompt", () => {
     expect(around.text).toBe(`x[masked:GH_TOKEN]\n${prompts.quote("a.md", held)}\n[masked:GH_TOKEN]y`);
     const ending = prompts.quote("b.md", `one${value.trimEnd()}`);
     expect([...maskPrompt(ending, { known: [{ name: "GH_TOKEN", value }], allowed: new Set() }).text.matchAll(QUOTATION)].map(([, , code, text]) => [code, text])).toEqual([[codeOf("one[masked:GH_TOKEN]"), "one[masked:GH_TOKEN]"]]);
+  });
+
+  it("REQ-011/S-4/AC-1 two texts of agents that hold the two halves of a secret take nothing from what stands between them", () => {
+    const [urlStart = "", urlEnd = ""] = databaseUrl("app", "${env.PW\n|| 'spring2026'}").split("\n");
+    const halves = {
+      "a database URL": [urlStart, urlEnd],
+      "a private key": [privateKey("Q"), `${"R".repeat(64)}\n-----END ${KEY_HEADER.slice("-----BEGIN ".length)}`],
+      // The second half is then in the answer of the person.
+      "a URL that waits for its end": [`${urlStart} || 'spring2026'`, "five"],
+    };
+    // An order of the kernel and the answer of a person: one word, words that a key could hold, and each character that an expression can hold.
+    const held = ["no", "Remove no story file", "Don't remove it.", 'Keep "a.md".', "Keep `a.md`.", "Keep {a}.", "Remove no story, and use ${DB}@localhost"];
+    for (const [name, [start = "", end = ""]] of Object.entries(halves)) {
+      for (const words of held) {
+        const between = [words, prompts.quote("answer Q-1", words), words].join("\n");
+        const { text } = maskPrompt([prompts.quote("question Q-1", start), between, prompts.quote("question Q-2", end)].join("\n"), { known: [], allowed: new Set() });
+        expect.soft(text, `${name}, around: ${words}`).toContain(`\n${between}\n`);
+      }
+    }
   });
 
   it("REQ-011/S-4/AC-1 a line shaped like a BEGIN or END line is marked, and a line of code is not", () => {

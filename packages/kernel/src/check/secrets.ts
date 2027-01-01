@@ -155,23 +155,22 @@ export function secretRules(input: {
   return problems.length > 0 ? { problems } : { rules: { known, allowed } };
 }
 
-/** The place of a secret in a text. */
-export interface SecretMatch {
+interface Match {
   readonly start: number;
   readonly end: number;
   readonly detector: string;
   readonly kind: SecretFinding["kind"];
 }
 
-function overlaps(a: SecretMatch, b: SecretMatch): boolean {
+function overlaps(a: Match, b: Match): boolean {
   return a.start < b.end && b.start < a.end;
 }
 
-export function byPosition(a: SecretMatch, b: SecretMatch): number {
+function byPosition(a: Match, b: Match): number {
   return a.start - b.start || b.end - a.end;
 }
 
-function matchOf(start: number, length: number, detector: string, kind: SecretMatch["kind"]): SecretMatch {
+function matchOf(start: number, length: number, detector: string, kind: Match["kind"]): Match {
   return { start, end: start + length, detector, kind };
 }
 
@@ -188,21 +187,20 @@ function withoutEndBreaks(text: string): string {
 }
 
 /** The slow hash is made only when there is an allow entry to compare it with. */
-function isAllowed(text: string, match: SecretMatch, rules: SecretRules): boolean {
+function isAllowed(text: string, match: Match, rules: SecretRules): boolean {
   return rules.allowed.size > 0 && rules.allowed.has(secretFingerprint(text.slice(match.start, match.end)));
 }
 
-/** Every secret of `text` that must be masked, by position. */
-export function secretMatches(text: string, rules: SecretRules): SecretMatch[] {
-  const values: SecretMatch[] = [];
+function matches(text: string, rules: SecretRules): Match[] {
+  const values: Match[] = [];
   for (const { name, value } of rules.known) {
     for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + value.length)) values.push(matchOf(at, value.length, name, "variable"));
   }
-  const known: SecretMatch[] = [];
+  const known: Match[] = [];
   for (const match of values.sort(byPosition)) {
     if (!known.some((kept) => kept.start <= match.start && match.end <= kept.end)) known.push(match);
   }
-  const patterns: SecretMatch[] = [];
+  const patterns: Match[] = [];
   for (const { id, regex } of SECRET_PATTERNS) {
     for (const found of text.matchAll(regex)) {
       if (id === "database-url" && PLACEHOLDER.test(found.groups?.["password"] ?? "")) continue;
@@ -215,13 +213,12 @@ export function secretMatches(text: string, rules: SecretRules): SecretMatch[] {
   return [...known, ...patterns.filter((match) => known.some((value) => overlaps(value, match)) || !isAllowed(text, match, rules))].sort(byPosition);
 }
 
-function reported(found: readonly SecretMatch[]): SecretMatch[] {
+function reported(found: readonly Match[]): Match[] {
   const known = found.filter((match) => match.kind === "variable");
   return found.filter((match) => match.kind === "variable" || !known.some((value) => overlaps(value, match)));
 }
 
-/** The findings of `found`, the matches of the text of `input`. */
-export function findingsIn(input: SecretInput, found: readonly SecretMatch[]): SecretFinding[] {
+function findingsIn(input: SecretInput, found: readonly Match[]): SecretFinding[] {
   return reported(found).map(({ start, end, detector, kind }) => ({
     detector,
     kind,
@@ -233,12 +230,11 @@ export function findingsIn(input: SecretInput, found: readonly SecretMatch[]): S
 }
 
 export function findSecrets(inputs: readonly SecretInput[], rules: SecretRules): SecretFinding[] {
-  return inputs.flatMap((input) => findingsIn(input, secretMatches(input.text, rules)));
+  return inputs.flatMap((input) => findingsIn(input, matches(input.text, rules)));
 }
 
-/** `text` with a mask in the place of each match of `found`, which are by position. */
-export function maskedText(text: string, found: readonly SecretMatch[]): string {
-  const spans: { start: number; end: number; detector: string; kind: SecretMatch["kind"] }[] = [];
+function maskedText(text: string, found: readonly Match[]): string {
+  const spans: { start: number; end: number; detector: string; kind: Match["kind"] }[] = [];
   for (const match of found) {
     const last = spans.at(-1);
     if (last === undefined || match.start >= last.end) {
@@ -261,13 +257,13 @@ export function maskedText(text: string, found: readonly SecretMatch[]): string 
 }
 
 export function maskSecrets(text: string, rules: SecretRules): { readonly text: string; readonly findings: SecretFinding[] } {
-  const found = secretMatches(text, rules);
+  const found = matches(text, rules);
   return { text: maskedText(text, found), findings: findingsIn({ name: "text", file: false, line: 1, text }, found) };
 }
 
 /** The text of `maskSecrets` alone, without the slow hash that each finding carries. */
 export function withoutSecrets(text: string, rules: SecretRules): string {
-  return maskedText(text, secretMatches(text, rules));
+  return maskedText(text, matches(text, rules));
 }
 
 /** A path of a `+++` line, without git's quoting and `b/` prefix. */
