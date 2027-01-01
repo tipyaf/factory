@@ -279,3 +279,11 @@ describe("REQ-026/S-6 the command profile protects its paths", () => {
     expect(argvOf(quoted)).toBeUndefined();
   });
 });
+
+describe("REQ-086/S-1 the sandbox marks its command", () => {
+  it("REQ-086/S-1/AC-6 the environment of the command holds FX_MACHINE=skip, whatever the caller's holds", () => {
+    expect(ENV).not.toHaveProperty("FX_MACHINE");
+    expect(envOf(commandSandbox(sandboxInput({})))?.["FX_MACHINE"]).toBe("skip");
+    expect(envOf(commandSandbox(sandboxInput({ env: { ...ENV, FX_MACHINE: "other" } })))?.["FX_MACHINE"]).toBe("skip");
+  });
+});

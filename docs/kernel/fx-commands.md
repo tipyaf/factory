@@ -393,6 +393,16 @@ usage: fx request run|check|fix|accept|sync|pr <REQ-nnn>
 | `pr` | Opens the request's pull request, or adopts the one that exists, and records it (see [The pull request](#the-pull-request)). Before the push it scans the title, the body and the added lines of each commit to push (`SECRET_FOUND`, `SECRET_SCAN_FAILED`), and it lists in the body each dependency the lockfile adds (`PR_LOCKFILE` when a lockfile cannot be read) (REQ-057). |
 | `new` | Creates `.factory/requests/REQ-nnn/request.md` and prints the id and the path (`--json`: `{ ok, request, path }`). See [A new request](#a-new-request). |
 
+### The turn of the machine
+
+Wide checks take turns: one lock for each user of the computer, `machine-turn` in `~/.fx`, shared by every checkout. The system frees it when its holder ends, also when it is killed.
+
+- **Who takes it**: `fx request check` (and so `fx request accept`), from before the first install until after the last check, before the acceptance gate, whether the checks pass or not; `scripts/preflight.sh`, once it knows that a test step will run, until it ends. It then reads the state of git again, so that it proves what stands after the wait. A change that runs no test takes no turn. Stories, gates and reviews go side by side.
+- **While it waits**, a command prints at once, then every 5 minutes, `waiting for the machine turn: <command> of <checkout>, pid <pid>, since <time>`, or `unknown holder` when the record of the holder is absent or does not fit its form. It waits as long as it takes; a stop signal ends it.
+- **Who never waits**: a command whose environment holds `FX_MACHINE=skip` or `FX_AGENT_RUN`. The kernel gives `FX_MACHINE=skip` to every command it runs in a sandbox, and the preflight to every command of its steps.
+- **Why the limit**: two full runs at once gained nothing and pushed tests over their time limit (2026-12-30). It is looked at again when a measure shows that the machine carries two.
+- **A limit left**: a killed command frees the turn while processes it started may still run.
+
 ### Taking main into the integration branch
 
 `fx request sync <REQ-nnn>` merges the local main branch into `fx/<REQ-nnn>/integration` without a checkout (REQ-074/S-8). It fetches nothing. A record file that both sides changed gets the lines of both.
