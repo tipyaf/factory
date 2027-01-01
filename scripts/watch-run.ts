@@ -14,7 +14,8 @@
  * Ends with the command's exit code, 3 when the watcher stopped it for a cause, or 2 for a wrong usage or a reading that
  * failed at the start; with 128 and the signal, in place of the first two, when the watcher received one (the first, if
  * there are more). It ends only once its reader has every byte, or on a signal that comes once the command has ended or
- * when only the reader is waited for: the processes left behind are then ended, and the reader is no longer waited for.
+ * when only the reader is waited for: the processes of the run that it has seen are then ended, and the reader is no
+ * longer waited for.
  */
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -361,7 +362,12 @@ async function quit(result: number): Promise<never> {
   factsCut.abort();
   await Promise.race([handOver(), waitCut]);
   if (cutWait.signal.aborted) {
-    await endProcesses();
+    const left = await endProcesses();
+    // A stop has said and recorded its own.
+    if (left !== null && stopping === undefined) {
+      say(left);
+      await note({ kind: "stop", cause: "signal", fact: "the watcher received a signal once the command was over", left, record });
+    }
     // After them: a process left behind may write the file again until its end.
     await clearProgress();
   }

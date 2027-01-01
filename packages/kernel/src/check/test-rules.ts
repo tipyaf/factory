@@ -18,7 +18,9 @@ function regexStarts(source: string, last: number, slash: number, condition: boo
     if (c === "!") {
       let before = last - 1;
       while (source.charAt(before) === "!") before -= 1;
-      if (/[^\s]/.test(source.charAt(before)) && !startsRegex(source, before)) return false;
+      // No value ends with the `)` of a condition; after another `)` the `!` is an assertion. A `}` is taken for the end of a block.
+      if (source.charAt(before) === ")") return condition;
+      if (source.charAt(before) !== "}" && /[^\s]/.test(source.charAt(before)) && !startsRegex(source, before)) return false;
     }
     if (c === ")") return condition;
     if (c === "}") return source.slice(last + 1, slash).includes("\n");
@@ -203,8 +205,11 @@ const SPREAD = /(?<=[{,]\s*)\.\.\./;
 /** A key of the options that stops a test, or the others, unless it says `false`. */
 const DISABLING_KEY = /(?<=[{,]\s*)(?:only|skip|todo)(?![\w$])(?!\s*:\s*false\s*[,}])/g;
 const QUOTED_DISABLING_KEY = /(?<=[{,]\s*)(["'])(?:only|skip|todo)\1\s*:(?!\s*false\s*[,}])/g;
-const VITEST_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*["']vitest["']/g;
-const VITEST_NAMESPACE = /\bimport\s*\*\s*as\s+([\w$]+)\s+from\s*["']vitest["']/g;
+/** Two forms of an import up to its module, read in `code`: what a string or a regex says is none, and hides none. */
+const NAMED_IMPORT = /\bimport\s*\{([^}]*)\}\s*from(?![\w$])/g;
+const NAMESPACE_IMPORT = /\bimport\s*\*\s*as\s+([\w$]+)\s+from(?![\w$])/g;
+/** The module after them: read in `text`, where its name is still there. */
+const FROM_VITEST = /^\s*(["'])vitest\1/;
 /** Each `!` after a name, if any, on its line: on the next one it opens another statement. */
 const BANGS = String.raw`(?:[^\S\n]*!(?!=))*`;
 /** What may stand before the parenthesis of a call or the dot of a member: `it!(…)`, `it!!.only`, `it?.(…)`, `it!?.(…)`. */
@@ -271,15 +276,14 @@ function read(source: string, literals?: readonly Literal[]): Read {
   const commented = literals === undefined ? maskStrings(source) : maskLiterals(source, literals, false);
   const text = withoutComments(source, code, commented);
   const names = new Set<string>(TEST_NAMES);
-  // An import that is code, not the text of a string: the name of the module is only in `text`, the rest is read in `code`.
-  const imports = (pattern: RegExp): { readonly index: number; readonly name: string }[] =>
-    [...text.matchAll(pattern)].filter(({ index }) => code.startsWith("import", index)).map((match) => ({ index: match.index, name: match[1] ?? "" }));
-  for (const { index } of imports(VITEST_IMPORT)) {
-    for (const [, alias = ""] of code.slice(index, code.indexOf("}", index)).matchAll(/(?<![\w$])(?:it|test|describe|suite)\s+as\s+([\w$]+)/g)) names.add(alias);
+  /** What each import of Vitest in the form of `form` takes. */
+  const fromVitest = (form: RegExp): readonly string[] =>
+    [...code.matchAll(form)].filter((match) => FROM_VITEST.test(text.slice(match.index + match[0].length))).map(([, taken = ""]) => taken);
+  for (const list of fromVitest(NAMED_IMPORT)) {
+    for (const [, alias = ""] of list.matchAll(/(?<![\w$])(?:it|test|describe|suite)\s+as\s+([\w$]+)/g)) names.add(alias);
   }
   const pattern = (all: Iterable<string>): string => [...all].map((name) => name.replaceAll("$", "\\$")).join("|");
-  const imported = imports(VITEST_NAMESPACE).map(({ name }) => name);
-  const namespace = String.raw`(?:(?:${pattern(["vitest", ...imported])})\s*\.\s*)?`;
+  const namespace = String.raw`(?:(?:${pattern(["vitest", ...fromVitest(NAMESPACE_IMPORT)])})\s*\.\s*)?`;
   // `const slow = test.extend({…})` gives a test another name, which may be extended in its turn. A type may stand
   // before the `=`; it holds no other declaration.
   const extended = new RegExp(
