@@ -32,15 +32,15 @@
 ## Consequences
 - The unit and integration tests have no limit per test or per hook (`testTimeout` and `hookTimeout` 0 in `vitest.config.ts`
   and `vitest.integration.config.ts`), and `scripts/check-tests.ts` refuses the usual ways to write one on a test or a
-  hook. It reads the text of the file, not what Vitest does with it:
+  hook. It reads the code of the file, not what Vitest does with it. Since 2027-01-01 a parser tells the strings, the
+  regex literals and the comments from the code, and a test file that does not parse is refused:
   - Seen: a last argument, or a `timeout` in options written as an object, on `it`, `test`, `describe`, `suite` and the
-    hooks `beforeEach`, `afterEach`, `beforeAll` and `afterAll`, also after `.each(table)` or `.for(table)`; the bare
-    keys `testTimeout` and `hookTimeout`, also in their short form (`{ testTimeout }`).
-  - Not seen: `.each` or `.for` with a type or with a table in a template; `.runIf(…)` or `.skipIf(…)` before
-    `.each(…)`; a quoted key (`{ "timeout": 5000 }`); options spread from another object; `onTestFinished`,
-    `onTestFailed`, `aroundEach` and `aroundAll`; a test or a hook under another name (`test.extend`, `vitest.it`); a
-    call whose code divides after a `!`, a `++` or a string (`size! / 2`), or holds a regex right after a `)` or a `}`.
-    A limit written in one of these ways passes the script.
+    hooks, also after `.each`, `.for`, `.runIf(…)` or `.skipIf(…)`, and, for a test or a suite, under the name that a
+    static import of Vitest or `const name = test.extend(…)` gives it; the keys `testTimeout` and `hookTimeout`, also
+    quoted or in their short form (`{ testTimeout }`).
+  - Not seen, for example: a setting that is assigned (`config.testTimeout = 5`), a key between brackets, a hook under
+    another name, a test renamed in another way. This list is not complete; the comment of `timeLimitLines`
+    (`packages/kernel/src/check/test-rules.ts`) says more. A limit written in such a way passes the script.
   - Refused even when there is no limit: shared options in the second place (`it("name", RETRY, run)`), `undefined` as
     the last argument, and `testTimeout` or `hookTimeout` alone between braces or commas, even where the code only reads
     it. Write the options as an object in the call.

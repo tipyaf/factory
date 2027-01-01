@@ -212,10 +212,14 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
     expect(err.split("\n")).toContain("told");
   });
 
-  it("UN-49 a signal ends the wait for a reader that does not read", async () => {
+  it.each([
+    ["ends the wait for a reader that does not read", {}],
+    ["that comes while the progress file is taken away does so too", { progress: "held" }],
+  ])("UN-49 a signal %s", async (_, fault) => {
     // The command ends at once: the watcher takes its progress file away and then only waits for its reader.
     const command = ["sh", "-c", 'head -c 5000000 /dev/zero; echo "{}" > "$FX_WATCH_PROGRESS"; printf %s "$FX_WATCH_PROGRESS" > named'];
-    const child = spawn(process.execPath, [WATCHER, "--no-owner", "--record", join(folder, "record.jsonl"), "--", ...command], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
+    const env = { ...process.env, FX_TEST_FAULT: JSON.stringify(fault) };
+    const child = spawn(process.execPath, ["--import", fixture("fault.cjs"), WATCHER, "--no-owner", "--record", join(folder, "record.jsonl"), "--", ...command], { cwd: folder, env, stdio: ["ignore", "pipe", "ignore"] });
     child.stdout.pause();
     const exit = once(child, "exit");
     await until(async () => (await read("named")) !== "", () => child.exitCode !== null, "the end of the command");
