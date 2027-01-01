@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { git as kernelGit } from "../../../src/git/git.ts";
 import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
+import { keepAndDiscard } from "../../../src/loop/discard.ts";
 import { runSandboxed } from "../../../src/loop/sandboxed.ts";
 import { takeSnapshot } from "../../../src/loop/scope.ts";
-import { discardChanges } from "../../../src/loop/worktree.ts";
 import { git } from "../../support/story-repo.ts";
 import { LINK_TARGET, put, textOf, withLinkRepo, type LinkRepo } from "../../support/link-repo.ts";
 
@@ -31,7 +31,7 @@ describe("the worktree folder itself is a real folder (hotfix after checkpoint A
     await withLinkRepo(async (repo) => {
       const other = await otherRepository(repo);
       await replaced(repo, other);
-      await expect(discardChanges(repo.worktree)).rejects.toThrow("WORKTREE_GIT_TAMPERED");
+      await expect(keepAndDiscard(repo.context, "2026-01-01T00:00:00.000Z", "start")).rejects.toThrow("WORKTREE_GIT_TAMPERED");
       await expect(kernelGit(["status"], repo.worktree)).rejects.toThrow("WORKTREE_GIT_TAMPERED");
       await expect(takeSnapshot(repo.worktree)).rejects.toThrow("WORKTREE_GIT_TAMPERED");
       expect(await textOf(join(other, "work.txt"))).toBe("not committed\n");

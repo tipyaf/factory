@@ -1,9 +1,10 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { exists } from "../../../src/loop/util.ts";
 import { adopted, dropSteps, everything, integrationAt, ofStep, restoreWorktree } from "../../support/adopt-state.ts";
 import { NPM_SECRET } from "../../support/fake-secrets.ts";
+import { failingGit } from "../../support/failing-git.ts";
 import { commitOnBranch, RESTART_ARGS } from "../../support/integration-commit.ts";
 import {
   appendLine,
@@ -174,8 +175,8 @@ async function landedStory(repo: StoryRepo): Promise<string> {
   return commitWithSubject(repo.root, INTEGRATION, `land(${TARGET})`);
 }
 
-/** Runs the story twice: the first run finishes the landing with no agent and no check, the second one changes nothing. */
-async function expectFinished(repo: StoryRepo, state: string): Promise<void> {
+/** Runs the story twice: the first run finishes the landing with no agent and no check, the second one changes nothing. Returns what the first one printed. */
+async function expectFinished(repo: StoryRepo, state: string): Promise<string> {
   const gates = await readFile(join(repo.root, GATES), "utf8");
   const fake = await fakeClaude(join(repo.root, "..", "fake-finish"), [{ exit: 1 }]);
   const first = await fx(["story", "run", TARGET], repo.root, fake.env);
@@ -193,6 +194,7 @@ async function expectFinished(repo: StoryRepo, state: string): Promise<void> {
   expect(second.code, `${state}: ${second.stdout}${second.stderr}`).toBe(0);
   expect(await everything(repo.root), state).toEqual(before);
   expect(await fake.prompts(), state).toEqual([]);
+  return first.stdout;
 }
 
 describe("REQ-074/S-1 fx story run finishes a landing", () => {
@@ -222,6 +224,33 @@ describe("REQ-074/S-1 fx story run finishes a landing", () => {
       await restoreWorktree(repo);
       await expectFinished(repo, "only the worktree is left");
       expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(tip);
+
+      // A changed file that git does not list: the person marked it.
+      const left = await restoreWorktree(repo);
+      const note = join(left, MATH_FILE);
+      await git(["update-index", "--assume-unchanged", MATH_FILE], left);
+      await writeFile(note, "a person's text\n");
+      const refused = await fx(["story", "run", TARGET], repo.root, await failingGit(join(repo.root, "..", "no-copy"), "write-tree"));
+      expect(refused.code, refused.stdout + refused.stderr).not.toBe(0);
+      expect(refused.stdout + refused.stderr).toContain("WORKTREE_NOT_COPIED");
+      expect(await readFile(note, "utf8")).toBe("a person's text\n");
+      const cut = await fx(["story", "run", TARGET], repo.root, await failingGit(join(repo.root, "..", "no-removal"), "remove"));
+      expect(cut.code, cut.stdout + cut.stderr).not.toBe(0);
+      const kept = await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1/"], repo.root);
+      expect(kept).not.toBe("");
+      expect(cut.stdout + cut.stderr).toContain(`git show --stat ${kept}`);
+      expect(await git(["show", `${kept}:${MATH_FILE}`], repo.root)).toBe("a person's text");
+      await expectFinished(repo, "a removal that failed after the copy");
+
+      // Git leaves what stands in place of a file that a mark leaves out: it is in the copy, and the worktree goes anyway.
+      const marked = await restoreWorktree(repo);
+      await git(["update-index", "--skip-worktree", MATH_FILE], marked);
+      await rm(join(marked, MATH_FILE));
+      await mkdir(join(marked, MATH_FILE));
+      await writeFile(join(marked, MATH_FILE, "mine.txt"), "mine\n");
+      await expectFinished(repo, "a folder in place of a file that a mark leaves out");
+      const last = (await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1/"], repo.root)).split("\n").at(-1);
+      expect(await git(["show", `${last ?? ""}:${MATH_FILE}/mine.txt`], repo.root)).toBe("mine");
 
       await integrationAt(repo.root, merge);
       await dropSteps(repo.root, ["landed"]);

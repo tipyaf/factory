@@ -57,6 +57,10 @@ describe("REQ-004/S-3 red step and red gate", () => {
       const result = await red(repo, [{ write: { ...GOOD.write, "packages/kernel/src/index.ts": "export const name = 2;\n" } }]);
       expect(result.code).toBe(1);
       expect(result.stdout).toContain("RED_TOUCHED_CODE packages/kernel/src/index.ts");
+      // The second try starts from a clean worktree: what was there, a person's file too, is in a copy.
+      const kept = await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1-step/"], repo.root);
+      expect(result.stdout).toContain(`git show --stat ${kept}\n`);
+      expect(await git(["show", `${kept}:packages/kernel/src/index.ts`], repo.root)).toBe("export const name = 2;");
     });
   });
 

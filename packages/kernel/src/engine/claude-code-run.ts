@@ -43,9 +43,12 @@ const VERSION_TIME_MS = 30_000;
 /** The folder of the kernel's files in a container: the agent's commands see nothing of it. */
 const CONTAINER_KERNEL_FOLDER = "/run/factory";
 
-function leftProcess(): Problem {
-  return problem("AGENT_PROCESS_LEFT", "a process of the agent is still running after its run; nothing was read", 1);
+/** `then`: what the kernel did all the same. */
+function leftProcess(then: string): Problem {
+  return problem("AGENT_PROCESS_LEFT", `a process of the agent is still running after its run; ${then}`, 1);
 }
+
+const RUN_LEFT = "the run is recorded, the files it wrote are not read";
 
 /** What a caller may hook into a run. */
 export interface RunHooks {
@@ -67,7 +70,7 @@ async function checkVersion(bin: string, cwd: string, limits: RunnerSettings): P
   const result = await execute({ command: bin, args: ["--version"], cwd, stdin: "", env: process.env, detached: false, reap: false, limits: { timeMs, outputBytes: limits.outputBytes } });
   if (result.limit === "RUN_TIME_LIMIT") {
     const timeout = problem("ENGINE_VERSION_TIMEOUT", `${bin} --version did not answer within ${String(timeMs / 1000)} seconds`, 1);
-    return result.left ? [timeout, leftProcess()] : [timeout];
+    return result.left ? [timeout, leftProcess("nothing was read")] : [timeout];
   }
   const installed = /^\s*(\S+)/.exec(result.stdout)?.[1] ?? "none";
   if (result.limit !== null || result.code !== 0 || installed !== pinned) {
@@ -282,7 +285,6 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   if (!started.ok) return { ok: false, problems: started.problems };
   const { end: result, cleanup = [] } = started;
   const limit = result.limit === null ? null : limitReason(result.limit, runner.settings);
-  if (result.left && limit === null) return { ok: false, problems: [leftProcess(), ...cleanup] };
   const at = new Date().toISOString();
   const history = await readRunRecords(input.root);
   const { runId, rawLost } = await writeRawOutput(input.root, at, history.at(-1)?.run_id, result.stdout);
@@ -310,9 +312,10 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   for (const alert of runAlerts({ history, run, steps: await readSteps(input.root) })) {
     await appendStep(input.root, { at: run.at, level: run.level, target: run.target, step: "alert", run_id: run.run_id, run_step: run.step, ...alert });
   }
-  // returned only now: a run whose output is lost still counts in the cost caps
-  if (limit !== null) return { ok: false, problems: [problem(limit.code, limit.message, 1), ...(result.left ? [leftProcess()] : []), ...rawLost, ...cleanup] };
-  if (rawLost.length > 0 || cleanup.length > 0) return { ok: false, problems: [...rawLost, ...cleanup] };
+  // returned only now: a run that left a process, or whose output is lost, still counts in the cost caps
+  const failed = [...(result.left ? [leftProcess(RUN_LEFT)] : []), ...rawLost, ...cleanup];
+  if (limit !== null) return { ok: false, problems: [problem(limit.code, limit.message, 1), ...failed] };
+  if (failed.length > 0) return { ok: false, problems: failed };
   return {
     ok: true,
     runId,

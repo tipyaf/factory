@@ -7,7 +7,7 @@ import type { RunLimitCode } from "../../../src/story/run-limits.ts";
 import { removeSessionFolders } from "../../support/locked-folders.ts";
 import { fakeClaude, jsonLines, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
 
-const change: { limit: RunLimitCode | null } = { limit: null };
+const change: { limit: RunLimitCode | null; left: boolean } = { limit: null, left: false };
 
 // No container can start here: the engine runs directly, and its result gets what a container run adds to it.
 vi.mock("../../../src/engine/start.ts", async (importOriginal) => {
@@ -15,7 +15,7 @@ vi.mock("../../../src/engine/start.ts", async (importOriginal) => {
   const startEngine: typeof real.startEngine = async (kind, call) => {
     const result = await real.startEngine(kind, call);
     if (!result.ok) return result;
-    return { ...result, end: { ...result.end, limit: change.limit }, cleanup: [problem("CONTAINER_PROXY", "the proxy cannot be closed", 1)] };
+    return { ...result, end: { ...result.end, limit: change.limit, left: change.left }, cleanup: [problem("CONTAINER_PROXY", "the proxy cannot be closed", 1)] };
   };
   return { ...real, startEngine };
 });
@@ -31,8 +31,13 @@ afterEach(() => {
 
 describe("REQ-061/S-3 an agent run whose clean-up fails", () => {
   it("REQ-061/S-3 canary: the run is recorded with its cost, then the clean-up is a problem of its own", async () => {
-    for (const [limit, expected] of [[null, ["CONTAINER_PROXY"]], ["RUN_MEMORY_LIMIT", ["RUN_MEMORY_LIMIT", "CONTAINER_PROXY"]]] as const) {
-      change.limit = limit;
+    const cases = [
+      [{ limit: null, left: false }, ["CONTAINER_PROXY"]],
+      [{ limit: "RUN_MEMORY_LIMIT", left: false }, ["RUN_MEMORY_LIMIT", "CONTAINER_PROXY"]],
+      [{ limit: null, left: true }, ["AGENT_PROCESS_LEFT", "CONTAINER_PROXY"]],
+    ] as const;
+    for (const [end, expected] of cases) {
+      Object.assign(change, end);
       await withStoryRepo(async ({ root }) => {
         const fake = await fakeClaude(join(root, "..", "fake"), [{}]);
         Object.assign(process.env, fake.env);
@@ -50,7 +55,7 @@ describe("REQ-061/S-3 an agent run whose clean-up fails", () => {
 
 /** The problems of a run ended at the memory limit, whose session plays `run`. */
 async function limitedProblems(run: FakeRun): Promise<readonly Problem[]> {
-  change.limit = "RUN_MEMORY_LIMIT";
+  Object.assign(change, { limit: "RUN_MEMORY_LIMIT", left: false });
   return withStoryRepo(async ({ root }) => {
     const fake = await fakeClaude(join(root, "..", "fake"), [run]);
     Object.assign(process.env, fake.env);
