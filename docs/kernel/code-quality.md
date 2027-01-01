@@ -92,7 +92,7 @@ The kernel computes them from the texts of the head: the `*.test.*` files under 
 - `helpers`: functions that need macOS. An exported function of a `test/support/` folder that calls one, directly or through another, counts as one;
 - `split`: texts by which a test says that it handles both systems itself.
 
-A file with a text of `split` works on both systems. Else a file with a text of `only`, or a call of a helper, needs macOS. Else it does not.
+A file with a text of `split` works on both systems. Else a file with a text of `only`, or a call of a helper, with type arguments or without, needs macOS. Else it does not. A right line (below) gives "needs macOS" also in a file with a text of `split`.
 
 A test that needs macOS for a reason that its text does not show says so in one line of comment of its own: `// needs-macos (<why>): <the reason, in words>`, where `<why>` is `fails on Linux` or `not on CI`. The line is refused with another word, without a reason, twice in a file, or when the signs already say that the file needs macOS.
 

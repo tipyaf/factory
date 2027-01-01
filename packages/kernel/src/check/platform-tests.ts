@@ -37,7 +37,23 @@ function isIntegrationTest(path: string): boolean {
   return (parts[0] === "packages" || parts[0] === "scripts") && TEST_FILE.test(path) && parts.includes("test") && parts.includes("integration");
 }
 
-const calls = (text: string, name: string): boolean => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\(`).test(text);
+/** Where the type arguments that start at `start` end, else `start` when none starts there. The `>` of an arrow closes nothing. */
+function afterTypeArguments(text: string, start: number): number {
+  if (text.charAt(start) !== "<") return start;
+  let depth = 0;
+  for (let at = start; at < text.length; at += 1) {
+    if (text.charAt(at) === "<") depth += 1;
+    else if (text.charAt(at) === ">" && text.charAt(at - 1) !== "=") depth -= 1;
+    if (depth === 0) return at + 1;
+  }
+  return text.length;
+}
+
+/** Whether the text calls this function, with type arguments or without. */
+function calls(text: string, name: string): boolean {
+  const named = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[(<])`, "g");
+  return [...text.matchAll(named)].some((match) => text.charAt(afterTypeArguments(text, match.index + name.length)) === "(");
+}
 
 /** Exported functions of a module with their bodies, from just after the name to the line before the next top-level item. */
 function exportedBodies(text: string): { name: string; body: string }[] {
@@ -87,8 +103,9 @@ const macLines = (text: string): MacLine[] =>
 function readLine(lines: readonly MacLine[], shown: string | undefined): { why: string } | { fault: string } {
   if (lines.length > 1) return { fault: `it has ${String(lines.length)} lines \`needs-macos\`, one is accepted` };
   const parts = LINE_PARTS.exec(lines[0]?.rest ?? "");
-  const word = parts?.[1] ?? "";
-  if (parts === null || !WORDS.includes(word)) return { fault: `\`${word}\` is not \`${WORDS.join("` or `")}\`` };
+  if (parts === null) return { fault: "the line does not have the form `// needs-macos (<why>): <the reason, in words>`" };
+  const word = parts[1] ?? "";
+  if (!WORDS.includes(word)) return { fault: `\`${word}\` is not \`${WORDS.join("` or `")}\`` };
   const reason = (parts[2] ?? "").trim();
   if (reason === "") return { fault: "the reason is missing after the word" };
   if (shown !== undefined) return { fault: `the line says nothing: ${shown}` };
@@ -109,7 +126,8 @@ export function platformTests(files: readonly SourceText[], signs: PlatformSigns
     const lines = macLines(text);
     const read = lines.length === 0 ? undefined : readLine(lines, shown);
     if (read !== undefined && "fault" in read) problems.push({ ...problem(REFUSED, read.fault, lines[0]?.line ?? 1), path });
-    const why = split ? undefined : (shown ?? (read !== undefined && "why" in read ? read.why : undefined));
+    // A right line gives a reason that the text does not show, so a text of `split` does not silence it.
+    const why = shown ?? (read !== undefined && "why" in read ? read.why : undefined);
     if (why !== undefined) tests.push({ path, why });
   }
   if (!found) problems.push(problem(NOTHING, "the signs of `platform_tests` find nothing: no text of `only` and no helper shows a test that needs macOS", 1));
