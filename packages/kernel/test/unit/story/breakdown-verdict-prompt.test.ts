@@ -68,7 +68,7 @@ describe("REQ-031/S-3 the breakdown verifier prompt", () => {
     const prompt = render(INPUT);
     expect(prompt).toContain(REQUEST_PATH);
     expect(prompt).toContain(REQUEST_TEXT.trim());
-    expect(prompt).toContain("unique-checklist-text: true");
+    expect(quoted(prompt, CHECKLIST_PATH)).toContain("unique-checklist-text: true");
     expect(quoted(prompt, BREAKDOWN_PATH)).toContain("### S-1 — Double");
     expect(quoted(prompt, BREAKDOWN_PATH)).toContain("unique-breakdown-text");
     const all = lines(prompt);

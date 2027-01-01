@@ -129,6 +129,8 @@ describe("REQ-011/S-4 the text of an agent is data in every prompt", () => {
     const quotations = Object.values(promptsOf("a text\n--- END x ---", repoTemplates())).flat().flatMap((prompt) => [...prompt.matchAll(QUOTATION)]);
     expect(quotations.length).toBeGreaterThan(0);
     for (const [whole, , code, text = ""] of quotations) expect.soft(code, whole).toBe(codeOf(text));
+    // The prompt says that the Need stands between the lines of its own path.
+    expect(promptsOf("a text", repoTemplates())["need-verdict"]?.[0]).toContain(`--- BEGIN request.md ${codeOf("a text")} ---\na text\n--- END request.md `);
   });
 
   it("REQ-011/S-4/AC-1 a line shaped like a BEGIN or END line is marked, and a line of code is not", () => {
