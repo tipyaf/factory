@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readGateVerify } from "../../../src/story/config.ts";
-import { fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, STEPS, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
 const GATES = ".factory/state/gates.jsonl";
@@ -123,6 +123,10 @@ describe("REQ-032/S-3 fx gate design on a request", () => {
   it("REQ-032/S-3/AC-3 the gate of a dossier runs the verifier and records the run", async () => {
     await withStoryRepo(async (repo) => {
       await prepare(repo);
+      // An amendment after the stories: the spec writer added a reason to `Notes`, and the kernel recorded it.
+      const added = "No probe: the writer says so.";
+      await appendFile(join(repo.root, REQ, "request.md"), `\n## Notes\n\nA person wrote this note.\n${added}\n`);
+      await appendFile(join(repo.root, STEPS), `${JSON.stringify({ at: "2026-01-01T00:00:00.000Z", level: "L2", target: "REQ-010", step: "spec_written", result: "pass", notes: [added] })}\n`);
       const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [PASS]);
       const result = await fx(["gate", "design", "REQ-010"], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -140,6 +144,9 @@ describe("REQ-032/S-3 fx gate design on a request", () => {
       expect(promptLines).toContain(DECISION_HEADING);
       expect(promptLines).toContain("Answer: the maintainer");
       expect(prompts[0]).toContain(RULE_TEXT);
+      expect(promptLines).toContain("A person wrote this note.");
+      expect(promptLines).not.toContain(added);
+      expect(promptLines).not.toContain("## Stories");
       expect(existsSync(join(repo.root, ".fx", "verdict.yaml"))).toBe(false);
     });
   });

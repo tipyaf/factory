@@ -132,6 +132,7 @@ describe("REQ-015/S-5 a failure out of the developer's reach stops the step", ()
       const dispute = result.steps.find((record) => record["step"] === "dispute");
       expect(dispute?.["criterion"]).toBe("REQ-010/S-1/AC-2");
       expect(String(dispute?.["evidence"])).toContain("Unexpected any");
-    }, files);
+      expect(String(dispute?.["claim"]), "the linter's error in the code").toMatch(new RegExp(`the test is right \\(${MATH_FILE}:\\d+ max-lines: `));
+    }, { ...files, "eslint.config.js": `import tseslint from "typescript-eslint";\nexport default [{ files: [${JSON.stringify(MATH_FILE)}], languageOptions: { parser: tseslint.parser }, rules: { "max-lines": ["error", 1] } }];\n` });
   });
 });

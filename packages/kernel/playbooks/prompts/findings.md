@@ -1,10 +1,7 @@
 
 
-### Finding {{n}}: {{title}}
+### Finding {{n}}
 
 - Criterion: {{criterion}}
-- Proof command: {{command}}
 
-```text
-{{output}}
-```
+{{finding}}

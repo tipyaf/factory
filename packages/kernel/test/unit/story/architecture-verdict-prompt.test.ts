@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 import { architectureVerdictPrompt } from "../../../src/story/prompts.ts";
 
@@ -27,7 +28,7 @@ const INPUT = {
 };
 
 function render(input: typeof INPUT): string {
-  const prompt: string = architectureVerdictPrompt(input);
+  const prompt: string = withoutCodes(architectureVerdictPrompt(input));
   return prompt;
 }
 

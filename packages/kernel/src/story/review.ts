@@ -1,12 +1,15 @@
 import { parse } from "yaml";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { LINE_BREAK } from "./prompts.ts";
 import type { StepRecord } from "./steps.ts";
 
 export type Severity = "high" | "medium" | "low";
 
 export interface Finding {
   readonly title: string;
+  /** Why it is wrong and what is expected; absent from the reviews written before this field existed. */
+  readonly detail?: string;
   readonly severity: Severity;
   readonly criterion?: string;
   readonly rule?: string;
@@ -20,10 +23,15 @@ export interface ReviewRead {
 
 const CODE = "REVIEW_INVALID";
 const MAX_FINDINGS = 8;
+// Longer than every title recorded before 2027 (826 at most): a refusal throws a paid review away.
+const TITLE_LIMIT = 1000;
+const DETAIL_LIMIT = 2000;
+// Every control character but the tab and the line breaks of a text of several lines.
+const CONTROL = /(?![\t\n\r])\p{Cc}/u;
 const SEVERITIES: readonly Severity[] = ["high", "medium", "low"];
 const FULL_AC_ID = /^REQ-\d+\/S-\d+\/AC-\d+$/;
 const RULE_ID = /^[A-Z]+-\d+$/;
-const KEYS = ["title", "severity", "criterion", "rule", "proof"];
+const KEYS = ["title", "detail", "severity", "criterion", "rule", "proof"];
 
 function isText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
@@ -39,6 +47,18 @@ function checkFinding(raw: unknown, position: number): { finding?: Finding; prob
   if (!isMap(raw)) return { problems: [bad("must be a mapping")] };
   const problems: Problem[] = [];
   if (!isText(raw["title"])) problems.push(bad("`title` must be a non-empty text"));
+  if (isText(raw["title"])) {
+    const { title } = raw;
+    if (LINE_BREAK.test(title)) problems.push(bad("`title` must be one line; put the rest in `detail`"));
+    if (title.length > TITLE_LIMIT) problems.push(bad(`\`title\` has ${String(title.length)} characters; at most ${String(TITLE_LIMIT)} are allowed, put the rest in \`detail\``));
+  }
+  const detail = raw["detail"];
+  const hasDetail = Object.hasOwn(raw, "detail");
+  if (hasDetail && !isText(detail)) problems.push(bad("`detail` must be a non-empty text"));
+  if (isText(detail)) {
+    if (CONTROL.test(detail)) problems.push(bad("`detail` must hold no control character but line breaks and tabs"));
+    if (detail.length > DETAIL_LIMIT) problems.push(bad(`\`detail\` has ${String(detail.length)} characters; at most ${String(DETAIL_LIMIT)} are allowed`));
+  }
   const severity = SEVERITIES.find((item) => item === raw["severity"]);
   if (severity === undefined) problems.push(bad("`severity` must be `high`, `medium` or `low`"));
   const hasCriterion = Object.hasOwn(raw, "criterion");
@@ -69,6 +89,7 @@ function checkFinding(raw: unknown, position: number): { finding?: Finding; prob
   return {
     finding: {
       title: raw["title"],
+      ...(hasDetail ? { detail: detail as string } : {}),
       severity,
       ...(hasCriterion ? { criterion: criterion as string } : {}),
       ...(hasRule ? { rule: rule as string } : {}),
