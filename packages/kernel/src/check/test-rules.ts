@@ -280,9 +280,12 @@ const lineNumbers = (source: string, found: readonly number[]): readonly number[
  * Line numbers (from 1) of focused, skipped and to-do tests in code outside string literals: a modifier anywhere in the
  * chain of the call, or a key of its options. In a test under `host/`, a `runIf` or `skipIf` whose whole argument is a
  * darwin or linux platform test is not reported. A test that skips itself while it runs is `runtimeSkipLines`.
- * It reads the text, so some forms are not seen: options held in a variable, a modifier written between brackets or
- * held in a variable, a test renamed by another module, or in the file otherwise than by `const name = test.extend(…)`
- * or a static import of Vitest (`const t = it`, `const { it: t } = …`), an early return.
+ * It reads the text and does not parse it, so some forms are not seen. This list is not complete: options held in a
+ * variable, a modifier written between brackets or held in a variable, or after `it!` or `it.extend({…})`, a test renamed
+ * by another module, or in the file otherwise than by `const name = test.extend(…)` or a static import of Vitest
+ * (`const t = it`, `const { it: t } = …`), an early return. A slash is read as a regex literal or as a division by the
+ * code before it: where that is wrong (`1. / 2`, `o.in / 2`, a regex after the `}` of a block on the same line), what
+ * follows may not be seen.
  */
 export function disabledTestLines(source: string, path?: string): readonly number[] {
   const host = path?.startsWith(HOST_TEST_FOLDER) === true;
@@ -315,8 +318,9 @@ export function disabledTestLines(source: string, path?: string): readonly numbe
  * Line numbers (from 1) of a call of `skip`, which skips a test while it runs (`ctx.skip()`, `({ skip }) => skip()`,
  * `ctx["skip"]()`, `ctx.skip.call(ctx)`). A context can be handed to any function, so the text does not tell what `skip`
  * belongs to: `list.skip(3)`, `function skip() {}` and a method `{ skip() {} }` are reported too. A test or a suite
- * before the dot (`it.skip(…)`) is left to `disabledTestLines`. Not seen: a context member kept under another name or
- * passed as a value, a member name held in a variable, `(ctx.skip)()`.
+ * before the dot (`it.skip(…)`) is left to `disabledTestLines`. Some forms are not seen, for example a context member kept
+ * under another name or passed as a value, a member name held in a variable, `(ctx.skip)()`, or what follows a slash read
+ * wrong (see `disabledTestLines`).
  */
 export function runtimeSkipLines(source: string): readonly number[] {
   const file = read(source);
@@ -334,12 +338,12 @@ export function runtimeSkipLines(source: string): readonly number[] {
 /**
  * Line numbers (from 1) of time limits written on a test or a hook: a last argument other than 0, a `timeout` option
  * other than 0, or a `testTimeout` or `hookTimeout` (ADR-0076). Text in strings and comments is not code.
- * It reads the text, so some forms are not seen: a limit held in a variable that is not an argument, a setting assigned
- * (`config.testTimeout = 5`) or whose key stands between brackets, a test renamed by another module, or in the file
- * otherwise than by `const name = test.extend(…)` or a static import of Vitest, and a regex right after a `}` on the
- * same line. Shared options in the second place
- * (`it("name", RETRY, run)`) or spread into the options are refused, whatever they hold, and so is a key that stands
- * alone between braces or commas, even where the code only reads it.
+ * It reads the text, so some forms are not seen. This list is not complete: a limit held in a variable that is not an
+ * argument, a setting assigned (`config.testTimeout = 5`) or whose key stands between brackets, a test renamed by
+ * another module, or in the file otherwise than by `const name = test.extend(…)` or a static import of Vitest, and what
+ * follows a slash read wrong (see `disabledTestLines`).
+ * Shared options in the second place (`it("name", RETRY, run)`) or spread into the options are refused, whatever they
+ * hold, and so is a key that stands alone between braces or commas, even where the code only reads it.
  */
 export function timeLimitLines(source: string): readonly number[] {
   const file = read(source);

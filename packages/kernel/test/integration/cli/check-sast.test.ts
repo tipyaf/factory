@@ -384,6 +384,23 @@ describe("REQ-062/S-1 a scan that did not happen is never a pass", () => {
     });
   });
 
+  it("REQ-062/S-1/AC-4 refuses a file whose text the scanner cannot read: an encoding that git converts, or UTF-16", async () => {
+    await withWorld(async (world) => {
+      const { root } = world;
+      await world.install(answers(CANARY_FOUND, answer(TARGETS)));
+      // UTF-7 leaves no NUL: only the attribute tells it.
+      await writeAll(root, { ".gitattributes": "a.js working-tree-encoding=UTF-7\nb.test.js -working-tree-encoding\n" });
+      const converted = await world.scan();
+      expect(converted.problems.map(({ code, path }) => [code, path])).toEqual([["SAST_LIST_FAILED", "src/a.js"]]);
+      expect(await world.calls()).toEqual([]);
+
+      await rm(join(root, ".gitattributes"));
+      await writeFile(join(root, "src/a.js"), Buffer.from("\uFEFFexport const a = 1;\n", "utf16le"));
+      const wide = await world.scan();
+      expect(wide.problems.map(({ code, path }) => [code, path])).toEqual([["SAST_LIST_FAILED", "src/a.js"]]);
+    });
+  });
+
   it("REQ-062/S-1/AC-4 fx check sast fails without the scanner and refuses a wrong usage", async () => {
     const manifest = await readFile(join(repoRoot, "packages", "kernel", "package.json"), "utf8");
     expect(sastPin(manifest, "darwin", "arm64")).toEqual({ version: "2.2.0", sha256: "d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618" });
