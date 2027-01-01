@@ -8,22 +8,23 @@ components: [kernel]
 rules: [CODE-001, CODE-002, CODE-004, TST-004, TST-005]
 ---
 ## Need
-A defect that everybody knows can still enter the main version, and nothing asks for its correction afterwards. A review passes with small defects open; a defect that breaks a rule but no acceptance criterion is a remark that stops nothing; the user or the orchestrator can let a defect pass with one sentence. In the latest reviews of 272 stories, 74 proven defects stayed as remarks (1 high, 21 medium, 52 low), against 487 that were corrected (UN-52).
+A defect that everybody knows can still enter the main version, and nothing asks for its correction afterwards. A review passes with small defects open; a defect that breaks a rule but no acceptance criterion is a remark that stops nothing; the user or the orchestrator can let a defect pass with one sentence. In the latest reviews of 272 stories, 74 proven defects stayed as remarks (1 high, 21 medium, 52 low), against 487 that were corrected (counted on 2026-12-31 in `.factory/state/steps.jsonl`: the last `review` record of each story, its findings of class `advisory` against those of class `fix`).
 
-The user accepted the rule against this on 2026-12-31 (ADR-0079): a known defect enters the main version only as a last resort, with four conditions, an entry in one small file and the yes of the user. The rule holds for the building of the factory and for every application that the factory builds. Today only people apply it.
+The user accepted the rule against this on 2026-12-31 (UN-52, ADR-0079): a known defect enters the main version only as a last resort, with four conditions, an entry in one small file and the yes of the user. The rule holds for the building of the factory and for every application that the factory builds. Today only people apply it.
 
 ## Scope
 - One small file per project, five entries at most, whose form, lots and end are checked by the tool
 - A pull request of a request is refused with an entry that is not valid, has no yes of the user, or names a lot that is unknown or closed
 - In the building of a story, a proven defect is corrected even when it breaks no acceptance criterion; a story does not land with one that is open, unless an entry covers it, also when its review is withdrawn, and this entry is still there at the merge
 - In the review of a pull request, and in the reading before it, nobody lets a high or a medium defect pass without an entry; the entry is still there at the merge
-- A limit or a risk that the user validated by name, in a text that the main branch already holds, is a choice and not a defect; only the user says so
-- The end of a wave is refused with an entry of cause (b) whose lot is closed, with one of cause (c), or with one of cause (a) that was not checked again; the merge script sees it before the merge
+- A limit or a risk that the user validated by name, in a text that the main branch already holds, is a choice and not a defect; only the user says so. The user said it of a risk; that it also covers a limit is our reading (ADR-0079)
+- The end of a wave is refused with an entry of cause (c), with one of cause (a) that was not checked again, or with one of any cause whose lot is closed: at the end of a wave, its lots and those of the waves before are closed. The merge script sees it before the merge
 - The playbooks of the agents follow the same rule
 
 ## Out of scope
-- The start of a lot, and the list of the small defects that a merge left open: people hold them (`orchestrator.md`, section 11). The approved words ask the tool to refuse a merge and the end of a wave. To hold the start of a lot too, the tool needs a list, a way to close each line and proofs that still run after the merge: that was specified, and it was larger than all the rest. An old defect met on the way stays with people for the same reason.
-- Merge, then correct: the question is open (ADR-0079). No option exists for it, so the tool refuses such a merge. If the user allows it, a later change adds it.
+- The start of a lot, and the list of the small defects that a merge left open: people hold them (`orchestrator.md`, section 11). The user decided that a small defect does not stop the merge and is corrected afterwards (ADR-0079, answer 9). To hold the start of a lot too, the tool needs a list, a way to close each line and proofs that still run after the merge: that was specified, and it was larger than all the rest. An old defect met on the way stays with people for the same reason.
+- A pull request reviewed by hand, without `fx review`, and open findings when the work moves to another pull request: the tool reads the journal of one pull request, so people hold both (S-3, ADR-0079).
+- Merge, then correct: no option exists for it, and the tool refuses such a merge. The user decided it on 2026-12-31: "Non, jamais" (no, never), even when the correction is ready (ADR-0079, answer 5).
 - The text of the paid review (`review.md`): lot 3.33 changes it and measures it.
 - A proof that the user said yes: the entry quotes their words, and every place that shows it says "quoted, not proved". The W5 lot of the sensitive actions (SEC-058) replaces the quote by a proof.
 - The end of a wave in a project that writes no wave review (`docs/bootstrap/reviews/W<n>.md`): nothing there says that a wave ends, so its first refusal is the one of the release.
