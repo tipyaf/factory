@@ -271,15 +271,18 @@ function testCalls({ code, names, namespace }: Read): IterableIterator<RegExpExe
 }
 
 /**
- * The call that runs the test or the hook named before `from`: the last one, after `.each(…)`, `.runIf(…)`, type
- * arguments, a table in a template and the like. `modifiers` holds the index of each `.only` and the like that follows a
- * first call, as in `it.extend({…}).only`.
+ * The arguments of the calls that may run the test or the hook named before `from`: the last one, after `.each(…)`,
+ * `.runIf(…)`, type arguments, a table in a template and the like, and each one that a `!` or a `?.` follows, as in
+ * `it("a", run)?.then()`. `modifiers` holds the index of each `.only` and the like that follows a first call, as in
+ * `it.extend({…}).only`.
  */
-function finalCall({ code, templates }: Read, from: number): { readonly args: readonly Argument[]; readonly modifiers: readonly number[] } {
+function runningCalls({ code, templates }: Read, from: number): { readonly calls: readonly (readonly Argument[])[]; readonly modifiers: readonly number[] } {
   let i = from;
   let last: readonly Argument[] | undefined;
+  const calls: (readonly Argument[])[] = [];
   const modifiers: number[] = [];
   for (;;) {
+    if (last !== undefined && /^\s*(?:!|\?\.)/.test(code.slice(i))) calls.push(last);
     i += ASSERTED.exec(code.slice(i))?.[0].length ?? 0;
     const name = CHAINED_NAME.exec(code.slice(i));
     if (name !== null) {
@@ -298,7 +301,7 @@ function finalCall({ code, templates }: Read, from: number): { readonly args: re
       const { args, close } = argumentsAt(code, open);
       last = args;
       i = close + 1;
-    } else return { args: last ?? [], modifiers };
+    } else return { calls: last === undefined ? calls : [...calls, last], modifiers };
   }
 }
 
@@ -309,8 +312,8 @@ const lineNumbers = (source: string, found: readonly number[]): readonly number[
 
 /**
  * Line numbers (from 1) of focused, skipped and to-do tests in code outside string literals: a modifier anywhere in the
- * chain of the call, or a key of its options. In a test under `host/`, a `runIf` or `skipIf` whose whole argument is a
- * darwin or linux platform test is not reported. A test that skips itself while it runs is `runtimeSkipLines`.
+ * chain of the call, or a key of its options. In a test under `host/`, a `runIf` or `skipIf` written directly on `it`,
+ * `test` or `describe`, whose whole argument is a darwin or linux platform test, is not reported. A test that skips itself while it runs is `runtimeSkipLines`.
  * `literals` is what a parser found in the file. Without it, strings and regex literals are told from the code by the
  * characters before them, which may be wrong after some slashes (`1. / 2`, a regex after the `}` of a block on the same
  * line): what follows may then not be seen.
@@ -338,12 +341,13 @@ export function disabledTestLines(source: string, path?: string, literals?: read
   );
   for (const match of readable(file.code).join("\n").matchAll(chain)) found.push(match.index + match[0].length - 1);
   for (const match of testCalls(file)) {
-    const { args, modifiers } = finalCall(file, match.index + match[0].length);
+    const { calls, modifiers } = runningCalls(file, match.index + match[0].length);
     found.push(...modifiers);
-    const options = args[1];
-    if (!isObject(options)) continue;
-    const keys = [...options.code.matchAll(DISABLING_KEY), ...rawText(source, options).matchAll(QUOTED_DISABLING_KEY)];
-    for (const key of keys) found.push(options.start + key.index);
+    for (const [, options] of calls) {
+      if (!isObject(options)) continue;
+      const keys = [...options.code.matchAll(DISABLING_KEY), ...rawText(source, options).matchAll(QUOTED_DISABLING_KEY)];
+      for (const key of keys) found.push(options.start + key.index);
+    }
   }
   return lineNumbers(source, found);
 }
@@ -389,19 +393,20 @@ export function timeLimitLines(source: string, literals?: readonly Literal[]): r
   }
   const written = (argument: Argument): number => argument.start + Math.max(0, source.slice(argument.start).search(/\S/));
   for (const match of testCalls(file)) {
-    const { args } = finalCall(file, match.index + match[0].length);
     const hook = /^(?:before|after|around|onTest)/.test(match[1] ?? match[2] ?? "");
-    const options = hook ? undefined : args[1];
-    const object = isObject(options);
-    if (object && (OPTION_LIMIT.test(options.code) || SPREAD.test(options.code) || QUOTED_LIMIT.test(rawText(source, options)))) {
-      found.push(written(options));
+    for (const args of runningCalls(file, match.index + match[0].length).calls) {
+      const options = hook ? undefined : args[1];
+      const object = isObject(options);
+      if (object && (OPTION_LIMIT.test(options.code) || SPREAD.test(options.code) || QUOTED_LIMIT.test(rawText(source, options)))) {
+        found.push(written(options));
+      }
+      // With options before it, the third argument is the function.
+      const limit = object ? undefined : args[hook ? 1 : 2];
+      if (limit === undefined) continue;
+      const text = limit.code.trim();
+      // A string literal is masked to nothing, a trailing comma leaves nothing: neither is a limit.
+      if (text !== "" && text !== "0") found.push(written(limit));
     }
-    // With options before it, the third argument is the function.
-    const limit = object ? undefined : args[hook ? 1 : 2];
-    if (limit === undefined) continue;
-    const text = limit.code.trim();
-    // A string literal is masked to nothing, a trailing comma leaves nothing: neither is a limit.
-    if (text !== "" && text !== "0") found.push(written(limit));
   }
   return lineNumbers(source, found);
 }

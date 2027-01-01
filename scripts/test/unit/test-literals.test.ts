@@ -66,6 +66,21 @@ describe("check-tests reads the literals of a test file with a parser", () => {
     expect(disabled('it("a", run)\n!("b", { skip: true });')).toEqual([]);
   });
 
+  it("the arguments of a test are still read when a `?.` or a `!` follows its call", () => {
+    expect(disabled('it("a", { skip: true }, run)?.x();')).toEqual([1]);
+    expect(disabled('it("a", { skip: true }, run)!.x(1, {});')).toEqual([1]);
+    for (const form of ['it("a", run, 500)?.x();', 'it("a", run, 500)!.x();', 'it("a", run, 500)?.(1);', "beforeEach(run, 500)?.x();"]) {
+      expect(limits(form), form).toEqual([1]);
+    }
+    expect([...disabled('it("a", run)?.x(1, 2);'), ...limits('it("a", run)?.x(1, 2);')]).toEqual([]);
+  });
+
+  it("a test after a table in a template, which may hold other templates, is read", () => {
+    const table = "`a\n${`x ${`y`}`}\n${1}`";
+    expect(disabled(`const s = ${table};\nit.each${table}("a", { skip: true }, run);`)).toEqual([6]);
+    expect(limits(`const s = ${table};\nit.each${table}("a", run, 500);`)).toEqual([6]);
+  });
+
   it("text in a string, a template or a regex is not code, and a test in a comment is still reported", () => {
     const texts = ["[.../it.only\\(/.source];", "if (x) !/it.only\\(/.test(s);", "const s = 'it.only(';", "const s = `it.only( ${n} it.skip(`;"];
     expect(texts.filter((text) => disabled(text).length !== 0)).toEqual([]);

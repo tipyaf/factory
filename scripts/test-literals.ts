@@ -28,9 +28,8 @@ interface Parser {
 export function testLiterals(source: string, path: string): readonly Literal[] | undefined {
   const extension = extname(path);
   if (!CODE.test(extension)) return undefined;
-  // `<T>x` is a type assertion in TypeScript, and an element elsewhere.
-  const jsx = !/^\.[cm]?ts$/.test(extension);
-  const { ast } = (parser as unknown as Parser).parseForESLint(source, { filePath: path, range: true, tokens: true, comment: true, jsx, ecmaFeatures: { jsx } });
+  // The extension in the path tells the parser whether `<T>x` is a type assertion or an element.
+  const { ast } = (parser as unknown as Parser).parseForESLint(source, { filePath: path, range: true, tokens: true, comment: true });
   const literals: Literal[] = ast.comments.map(({ range: [start, end] }) => ({ kind: "comment", start, end }));
   for (const { type, range: [start, end] } of ast.tokens) {
     const kind = KINDS[type];
