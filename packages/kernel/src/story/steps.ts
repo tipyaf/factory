@@ -35,6 +35,8 @@ export interface StepRecord {
   readonly skipped?: readonly string[];
   /** `discard`: the paths thrown away. */
   readonly paths?: readonly string[];
+  /** `discard` of leftovers: the local ref of the commit that keeps a copy of them. */
+  readonly kept?: string;
   /** `request_checked`: the failing test titles of each story, and those no story owns; present only when a test failed. */
   readonly attributed?: Readonly<Record<string, readonly string[]>>;
   readonly unattributed?: readonly string[];
@@ -120,6 +122,23 @@ export interface StepRecord {
   readonly codes?: readonly string[];
   /** `scheduled`: the requests the human's rank was not followed for, and why. */
   readonly deviations?: readonly { readonly request: string; readonly reason: string }[];
+}
+
+const KEPT_COPIES = 5;
+
+/** The refs of the copies of one story start so: neither branches nor tags, which a push of all of them would send. Pure. */
+export function keptFolder(target: string): string {
+  return `refs/fx/discarded/${target.replace("/", "-")}/`;
+}
+
+/** The ref of a new copy; its name sorts by time. Pure. */
+export function keptRef(target: string, at: string, commit: string): string {
+  return `${keptFolder(target)}${at.replace(/[-:.]/g, "")}-${commit.slice(0, 12)}`;
+}
+
+/** The refs of one story to delete so that five stay: the oldest, never `made`, the one just written. Pure. */
+export function expiredCopies(refs: readonly string[], made: string): string[] {
+  return refs.filter((ref) => ref !== made).sort().reverse().slice(KEPT_COPIES - 1);
 }
 
 /** The reason of a `discard` record, by writer (REQ-025/S-3). */
