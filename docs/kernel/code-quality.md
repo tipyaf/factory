@@ -8,6 +8,7 @@ Copied code, unused code, import cycles, functions that are too complex or too l
 |---|---|---|---|
 | A function above complexity 25, or longer than 100 lines | ESLint | `eslint.config.js` | `packages/*/src`, `scripts/*` |
 | A `switch` that forgets a value, an array callback that returns nothing, a loop that can run once only, a loop condition that never changes | ESLint | `eslint.config.js` | all linted files, tests included; the `switch` rule on `.ts` files only |
+| A test that a condition can leave out: `it`, `test`, `describe` or `suite` under an `if`, a `? :`, a `&&`, `\|\|` or `??`, a `case`, or after a `return`, `break` or `continue` | ESLint, rule `factory/no-conditional-test` | `eslint.config.js`, whose comment lists what the rule does not see | test files and the files of the `test` folders |
 | Copied code | jscpd | `.jscpd.json` | the sources of the packages, not the tests |
 | Unused file, export, type or dependency; import cycle | Knip | `knip.json` | everything |
 
