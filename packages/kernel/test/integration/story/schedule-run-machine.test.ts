@@ -1,0 +1,142 @@
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { availableParallelism, tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { runSandboxed } from "../../../src/loop/sandboxed.ts";
+import { runSchedule } from "../../../src/loop/schedule-run.ts";
+import { preflightRepo, removePreflightRepos } from "../../support/preflight-repo.ts";
+import { fakePorts, type Harness, PROJECT, requestOf, toPr, withRunRepo } from "../../support/schedule-run.ts";
+import { put } from "../../support/schedule-state.ts";
+import { fakeClaude, fx, RED_TEST, RED_TEST_FILE, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+import { repoRoot, run } from "../../support/temp-workspace.ts";
+
+/** REQ-086/S-2: a run that the machine holds, and the number of test workers that the kernel gives. */
+
+const WORKERS = "VITEST_MAX_WORKERS";
+/** A third of the cores, rounded down, and 1 at least. */
+const SHARE = String(Math.max(1, Math.floor(availableParallelism() / 3)));
+
+interface Seen {
+  /** When each child started, in ms after the start of the run. */
+  readonly starts: readonly { readonly request: string; readonly at: number }[];
+  /** Whether the first child still ran when the second one started. */
+  readonly sideBySide: boolean;
+}
+
+/**
+ * A run with a ceiling of 2 on two requests ready for `build`. The machine has a load of 30 on 12 cores for the first
+ * `loadedMs`, then it is idle. The first child ends once the second one started, or after 5 minutes.
+ */
+async function runOnMachine(loadedMs: number): Promise<Seen> {
+  let seen: Seen | undefined;
+  await withRunRepo(
+    async ({ root }) => {
+      let sideBySide = false;
+      const h: Harness = fakePorts(root, {
+        onSpawn: (_child, { children }) => {
+          if (children.length === 2) sideBySide = children[0]?.ended === false;
+        },
+        onSleep: ({ children, clock }) => {
+          const [first] = children;
+          if (first === undefined || (children.length < 2 && clock.now < first.call.at + 300_000)) return;
+          for (const child of children) child.end({ exit: 0 }, () => toPr(root, requestOf(child.call.argv)));
+        },
+      });
+      const start = h.clock.now;
+      const machine = () => Promise.resolve({ load: h.clock.now < start + loadedMs ? 30 : 0.5, cores: 12, memoryShort: false });
+      await runSchedule(root, h.options(), { ...h.ports, machine }, h.print);
+      seen = { starts: h.spawns.map((call) => ({ request: requestOf(call.argv), at: call.at - start })), sideBySide };
+    },
+    { others: ["REQ-011"], ceiling: 2 },
+  );
+  if (seen === undefined) throw new Error("the run did not end");
+  return seen;
+}
+
+describe("REQ-086/S-2 a run on a machine", () => {
+  it("REQ-086/S-2/AC-5 starts the second build only once the load is gone, while the first one still runs", async () => {
+    const { starts, sideBySide } = await runOnMachine(90_000);
+    expect(starts.map((item) => item.request)).toEqual(["REQ-010", "REQ-011"]);
+    expect(starts[1]?.at).toBeGreaterThanOrEqual(90_000);
+    expect(sideBySide).toBe(true);
+  });
+
+  it("REQ-086/S-2/AC-5 on an idle machine, leaves the first build 60 s to settle, by its record", async () => {
+    const { starts, sideBySide } = await runOnMachine(0);
+    expect(starts.map((item) => item.request)).toEqual(["REQ-010", "REQ-011"]);
+    expect((starts[1]?.at ?? 0) - (starts[0]?.at ?? 0)).toBeGreaterThanOrEqual(60_000);
+    expect(sideBySide).toBe(true);
+  });
+});
+
+/** Runs `fn` with the variable of the test workers set to `value` in the environment of this process, or without it. */
+async function withWorkers<T>(value: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const before = process.env[WORKERS];
+  const set = (next: string | undefined): void => {
+    if (next === undefined) Reflect.deleteProperty(process.env, WORKERS);
+    else process.env[WORKERS] = next;
+  };
+  set(value);
+  try {
+    return await fn();
+  } finally {
+    set(before);
+  }
+}
+
+/** What a test command that the kernel runs sees of the variable, on a project with this ceiling. */
+async function commandSees(ceiling: number, value: string | undefined): Promise<string> {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "fx-workers-")));
+  try {
+    await put(root, PROJECT, `format: 1\nscheduler:\n  max_parallel: ${String(ceiling)}\n`);
+    const result = await withWorkers(value, () => runSandboxed("sh -c", [`echo "\${${WORKERS}-nothing}" > seen.txt`], root, { root }));
+    expect(result.code, result.output).toBe(0);
+    return (await readFile(join(root, "seen.txt"), "utf8")).trim();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** What the agent of a red step sees of the variable: its value, or `undefined`. */
+async function agentSees(env: Readonly<Record<string, string>>): Promise<unknown> {
+  let seen: unknown = "no agent ran";
+  await withStoryRepo(async (repo) => {
+    const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { [RED_TEST_FILE]: RED_TEST } }]);
+    for (const step of ["start", "red"]) {
+      const result = await fx(["story", step, TARGET], repo.root, { ...fake.env, ...env });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+    }
+    const call = (await fake.calls()).find((item) => "prompt" in item);
+    if (call !== undefined) seen = call["testWorkers"];
+  });
+  return seen;
+}
+
+afterAll(removePreflightRepos);
+
+describe("REQ-086/S-2 the test workers", () => {
+  it("REQ-086/S-2/AC-8 a test command gets a third of the cores at a ceiling of 8 and nothing at 1, and a value that is set at both", async () => {
+    expect({
+      "unset at 8": await commandSees(8, undefined),
+      "unset at 1": await commandSees(1, undefined),
+      "2 at 8": await commandSees(8, "2"),
+      "2 at 1": await commandSees(1, "2"),
+    }).toEqual({ "unset at 8": SHARE, "unset at 1": "nothing", "2 at 8": "2", "2 at 1": "2" });
+  });
+
+  it("REQ-086/S-2/AC-8 an agent run gets them too, on a project without the key", async () => {
+    const [unset, set] = await Promise.all([agentSees({}), agentSees({ [WORKERS]: "2" })]);
+    expect({ unset, set }).toEqual({ unset: SHARE, set: "2" });
+  });
+
+  it("REQ-086/S-2/AC-8 a step of the preflight gets them too", async () => {
+    const { clone, marks } = preflightRepo({ "test:linux": "node test/linux.mjs" }, { [PROJECT]: "format: 1\nscheduler:\n  max_parallel: 8\n" }, (folder) => ({
+      "main.txt": "changed\n",
+      "test/linux.mjs": `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(join(folder, "workers"))}, process.env.${WORKERS} ?? "nothing");\n`,
+    }));
+    // `run` passes on no variable of Vitest: the preflight starts without a number of workers.
+    const result = await run(join(repoRoot, "scripts", "preflight.sh"), [], clone);
+    expect(result.code, result.stdout + result.stderr).toBe(0);
+    expect(await readFile(join(marks, "workers"), "utf8")).toBe(SHARE);
+  });
+});

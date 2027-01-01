@@ -3,7 +3,7 @@
  * It reads the scenario named by FX_FAKE_CLAUDE and, for the n-th run, applies that run's file
  * changes in its working folder, prints that run's output file and exits with its code.
  * `--version` prints the scenario's version. Every call is logged to the scenario's log file, with whether
- * `ANTHROPIC_API_KEY` was set, the sorted names of the environment variables it received, and the values of
+ * `ANTHROPIC_API_KEY` was set, the sorted names of the environment variables it received, and the values of `VITEST_MAX_WORKERS`,
  * `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` with whether that folder exists during the call, and `CLAUDE_CODE_TMPDIR`,
  * its process ID and its time. A run with a `stream` writes its lines each after a delay instead of its output file,
  * logs each line written and every `SIGTERM` received with its time, and can ignore `SIGTERM`.
@@ -89,6 +89,7 @@ appendFileSync(
     cwd: process.cwd(),
     apiKeySet: process.env["ANTHROPIC_API_KEY"] !== undefined,
     envNames: Object.keys(process.env).sort(),
+    testWorkers: process.env["VITEST_MAX_WORKERS"],
     gitConfigGlobal,
     xdgConfigHome,
     xdgConfigHomeExists: xdgConfigHome !== undefined && existsSync(xdgConfigHome),
