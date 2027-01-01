@@ -36,11 +36,14 @@ Probe: probe.md
 
 **Backlog entry**: P-65 of `docs/bootstrap/04-user-needs.md`.
 
-**Items this request cites**: SEC-097, SEC-098, SEC-110.
+**Items this request cites**: SEC-023, SEC-061, SEC-069, SEC-097, SEC-098, SEC-110, SEC-115, SEC-150.
 
 - SEC-097: the install of the run is the one of the request check, in the sandbox and offline. No dependency runs a build script at install: `onlyBuiltDependencies` is empty in `pnpm-workspace.yaml`. That file is the one of the commit, as in a request check, so a pull request can add a name to it; the script then runs in the sandbox.
-- SEC-098: the factory runs no code of a pull request it did not create. The command takes a commit and does not know where it comes from: who runs it holds this rule, as for the macOS proof. The limit is written in the command's page (S-1, AC-7).
+- SEC-061: the new inputs have a check of their form: the sha of `--head` is a full sha (S-1, AC-1), the paths are read from git with `-z` (S-1, AC-2), and the result file is read with a schema that refuses an unknown key (S-2, AC-1).
+- SEC-098: nothing runs the command by itself on a pull request that the factory did not create: a session does. The command takes a commit and does not know where it comes from: who runs it holds this rule, as for the macOS proof. The limit is written in the command's page (S-1, AC-7).
 - SEC-110: the install command is the one of the profiles of `origin/main`, here `pnpm install --offline --frozen-lockfile` (S-1, Behaviour and AC-6).
+- SEC-023, SEC-069 and SEC-115 (every lot): no query, no upload and no change of a workflow.
+- SEC-150 (review item): this list; each item names its place.
 
 **Every code pull request is asked**, one of the factory too: the merge script cannot tell them apart in a way a branch could not fake. The request check of the factory already ran the tests of all its components in the sandbox (those of `scripts/` are in none: one test of the kernel runs them, in a copy of the repository and without the watcher's), so for it the run is mostly a second one of the changed files (our reading).
 
@@ -55,11 +58,11 @@ Probe: probe.md
 | The result of another commit is taken | the result is kept under the commit (S-2, AC-1) |
 | An agent writes a result | refused inside an agent run; the folder of the results is outside every clone and no sandbox writes it (S-1, AC-1) |
 
-**Not protected.** This does **not** protect the computer from a hostile or careless test: the same tests already run outside the sandbox while the code is written, in the preflight and in the macOS proof. A change of the code that makes an unchanged test fail in the sandbox is not seen before the next request check. A test of the head runs in the process that writes the report, and the head holds the settings files of its test runner: a head that wants to fake its report can, and the review stands against that. Any process of the user outside a sandbox can write the result, as it can write a proof log. Nothing holds the order of the sandbox run and the proof. The host tests do not run. A test can still differ between the sandbox and CI.
+**Not protected.** This does **not** protect the computer from a hostile or careless test: the same tests already run outside the sandbox while the code is written, in the preflight and in the macOS proof. A change of the code that makes an unchanged test fail in the sandbox is not seen before the next request check. A test of the head runs in the process that writes the report, and the head holds the settings files of its test runner: a head that wants to fake its report can, and the review stands against that. Any process of the user outside a sandbox can write the result, as it can write a proof log. Nothing holds the order of the sandbox run and the proof. The host tests do not run. A test can still differ between the sandbox and CI. These limits are our reading: the user has not validated them by name.
 
 **Prior art.** GitHub Security Lab, [preventing pwn requests](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/): run code of a pull request only where no secret or write right is in reach. Bazel [sandboxing](https://bazel.build/docs/sandboxing): an action that cannot be sandboxed should fail, not run unsandboxed; a sandbox that still reads the host does not hide it. Bazel [remote caching](https://bazel.build/remote/caching): a result is reused only when every input is the same; hence the commit of `main` is part of what a result must match. GitHub [secure use](https://docs.github.com/en/actions/reference/security/secure-use): a machine that persists can be changed by untrusted code; ours does, which is the first limit above.
 
-**What lot 3.10 must follow.** Its proof step asks this result before it starts a proof, and starts no proof without it. Its queue still runs no code of a pull request opened by hand (REQ-085): a session runs the command for one. Both lots change `scripts/merge.ts`: they are not built at the same time.
+**What lot 3.10 must follow** (our reading). Its queue runs no code of a pull request opened by hand (REQ-085): a session runs the command for one. For a pull request of the factory nobody else would run it, so the queue runs `fx check sandbox --head <sha>` after the passing review and before the macOS proof, and starts no proof without `pass` or `none`. REQ-085 (S-3) does not say it yet: it is amended before lot 3.10 is built. Both lots change `scripts/merge.ts`: they are not built at the same time.
 
 **A new request, not an amendment of REQ-085**: it does not depend on the queue, it is smaller, and an amendment would cancel the gates of REQ-085.
 

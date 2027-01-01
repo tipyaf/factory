@@ -52,7 +52,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-62 | not placed (proposed by the orchestrator, 2026-12-31) | The build cost of a landed story does not block the amendment of its text | applied (ADR-0066) |
 | P-63 | not placed (proposed by the orchestrator, 2026-12-31) | Every text of an agent or of a command is scanned before it enters a state record | to discuss |
 | P-64 | not placed (proposed by the build of REQ-083, 2026-12-31) | `fx story land` looks at the worktree again just before it removes it | to discuss |
-| P-65 | W3, lot 3.34 (user, 2027-01-01; proposed by the build of pull request 273) | The test files that a code pull request made by hand adds or changes run in the command sandbox | specified (REQ-098) |
+| P-65 | W3, lot 3.34 (placed by the orchestrator; proposed by the build of pull request 273) | The test files that a code pull request made by hand adds or changes run in the command sandbox | specified (REQ-098) |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
 | UN-14 + P-16 | W4 | Adjustable autonomy; P-16 (breaking-change migrations) is a mandatory input of the W4 autonomy specs | to specify |
