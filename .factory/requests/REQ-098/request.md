@@ -38,7 +38,7 @@ Today the command sandbox runs the tests of the factory's own work only (the sto
 - SEC-098: the factory runs no code of a pull request it did not create. The command takes a commit and does not know where it comes from: who runs it holds this rule, as for the macOS proof. The limit is written in the command's page (S-1, AC-7).
 - SEC-097: the install of the run is the one of the request check (offline, frozen lockfile, in the sandbox).
 
-**Every code pull request is asked**, one of the factory too: the merge script cannot tell them apart in a way a branch could not fake. The request check of the factory already ran the tests of all its components in the sandbox (those of `scripts/` are in none), so for it the run is mostly a second one of the changed files (our reading).
+**Every code pull request is asked**, one of the factory too: the merge script cannot tell them apart in a way a branch could not fake. The request check of the factory already ran the tests of all its components in the sandbox (those of `scripts/` are in none: one test of the kernel runs them, in a copy of the repository and without the watcher's), so for it the run is mostly a second one of the changed files (our reading).
 
 **Threat model.** What is protected: `main`, against a new or changed test that passes only outside the sandbox, or did not run. Who acts: a session or a person who opens a pull request by hand, by mistake or with too little care.
 
