@@ -1,13 +1,13 @@
 import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, gitFailure, gitOk, type GitResult } from "../git/git.ts";
+import { git, gitFailure, gitIn, gitOk, type GitResult } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
 import { asideFolder, COPY_EMAIL, DISCARD_REASONS, expiredCopies, foldedName, foldersOf, inTheWayOf, keptFolder, keptRef, type CopyTime } from "../story/steps.ts";
 import { clearHandoff, moveInside, removeInside } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { absentFrom, changedFiles, listed, trackedOtherwise, trackedPaths } from "./worktree.ts";
+import { changedFiles, listed, standsIn, trackedOtherwise, trackedPaths } from "./worktree.ts";
 
 /** The command that shows a copy. */
 function showCopy(ref: string): string {
@@ -209,12 +209,6 @@ export interface Discarded {
   readonly kept: string;
 }
 
-/** How many paths one command line takes: the longest names fit too. */
-const NAMED_AT_ONCE = 200;
-
-/** How many times in a row git may stop with nothing written in between: one cause often stops it at each file, and each stop takes a run of git. */
-const STOPS = 10;
-
 /** How many names, and how many lines of git, an error shows. */
 const SHOWN = 10;
 
@@ -223,44 +217,33 @@ interface Unwritten {
   readonly paths: readonly string[];
   /** What git said, each line once. */
   readonly reasons: readonly string[];
-  /** How many of `paths`, the last ones, git did not try, since it had stopped too many times in a row. */
-  readonly untried: number;
 }
 
 /**
  * Writes the tracked files that are missing, and the empty folders of submodules. The reset and the clean can delete a
  * tracked file that nobody changed: one that the index names twice, or one seen through a link whose target is then removed.
- * Each run of git gets only names looked at just before, and none a second time once its file stands: what a person writes in
- * one that git has put back stays. Git also replaces a link or a file that stands in place of one of their folders: the copy
- * has it. A name that is no UTF-8 text cannot be given here, so it counts as not written.
+ * Each file has a run of git of its own, whose exit code alone says whether that file is written: one code for many files
+ * would leave open which of them failed, and a file written in part stands on the disk as the others do. No run takes the
+ * lock of the index (`--index`), so none fails for a lock that another git holds; the next `git status` reads the new files.
+ * Each file is looked at just before its run, and has no second one: what a person writes in one that stands stays. Git also
+ * replaces a link or a file that stands in place of one of their folders: the copy has it. A name that is no UTF-8 text
+ * cannot be given here, so it counts as not written.
  */
 async function writeMissing(worktree: string): Promise<Unwritten> {
-  const queue = await listed(["ls-files", "--deleted", "-z"], worktree);
+  const missing = await listed(["ls-files", "--deleted", "-z"], worktree);
   const paths: string[] = [];
   const reasons = new Set<string>();
-  let stops = 0;
-  while (queue.length > 0 && stops < STOPS) {
-    const given = await absentFrom(worktree, queue.splice(0, NAMED_AT_ONCE));
-    if (given.length === 0) continue;
+  if (missing.length === 0) return { paths, reasons: [] };
+  const run = await gitIn(worktree);
+  for (const path of missing) {
+    if (await standsIn(worktree, path)) continue;
     // On macOS git composes the letters of the names of a command line too.
-    // With more than one worker, git writes the plain files last: a stop would leave those before it unwritten too.
-    const written = await git(["-c", "core.precomposeunicode=false", "-c", "checkout.workers=1", "checkout-index", "--quiet", "--index", "--force", "--", ...given], worktree);
-    const left = written.code === 0 ? [] : await absentFrom(worktree, given);
-    if (left.length < given.length) stops = 0;
+    const written = await run(["-c", "core.precomposeunicode=false", "checkout-index", "--quiet", "--force", "--", path]);
     if (written.code === 0) continue;
+    paths.push(path);
     for (const line of gitFailure(written).split("\n")) reasons.add(line);
-    if (left.length === 0 || written.code === 1) {
-      // 1: git went on to the last name, or it was killed or never started: then those that it did not try are in `left` too.
-      // When each file stands, git may have written one in part: none of them counts as written.
-      paths.push(...(left.length === 0 ? given : left));
-    } else {
-      // Git stopped at one file, before those that follow it: they are given again without it.
-      stops += 1;
-      paths.push(...left.slice(0, 1));
-      queue.unshift(...left.slice(1));
-    }
   }
-  return { paths: [...paths, ...queue], reasons: [...reasons], untried: queue.length };
+  return { paths, reasons: [...reasons] };
 }
 
 /** The first of `entries`, and how many more there are. */
@@ -270,10 +253,9 @@ function firstOf(entries: readonly string[], between: string): string {
 }
 
 /** The refusal of a discard that leaves `paths`. */
-function notClean(worktree: string, paths: readonly string[], { reasons, untried }: Unwritten): string {
+function notClean(worktree: string, paths: readonly string[], { reasons }: Unwritten): string {
   const said = reasons.length === 0 ? "" : `; git says: ${firstOf(reasons, "\n")}`;
-  const notTried = untried === 0 ? "" : `; git failed ${String(STOPS)} times in a row with nothing written in between, so ${String(untried)} more were not tried: the next run writes them once git can write the first ones`;
-  return `WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${firstOf(paths, ", ")}${notTried}${said}`;
+  return `WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${firstOf(paths, ", ")}${said}`;
 }
 
 /**
