@@ -27,6 +27,7 @@ export interface BoxAnswer {
 export function statusAt(version: string, change: Readonly<Record<string, string>> = {}): string {
   const lines: [string, string][] = [
     ["recipe version", version],
+    ["recipe started", version],
     ["firewall", "active"],
     ["node", "v24.11.1"],
     ["bwrap", "bubblewrap 0.13.1"],
