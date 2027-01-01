@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { GITHUB_SECRET } from "../../support/fake-secrets.ts";
 import { withPlannerRepo } from "../../support/planner-repo.ts";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 import { sessionLog } from "../../support/review-file.ts";
 import { put } from "../../support/schedule-state.ts";
@@ -160,7 +161,7 @@ describe("REQ-076/S-1 fx gate specs judges the lines of Notes", () => {
         expect(refused).toEqual(code === 0 ? [] : [["VERIFIER_REFUSED", `security-line-true: ${LINE_REASON}`]]);
         const prompts = await fake.prompts();
         expect(prompts).toHaveLength(1);
-        expect(prompts[0]).toContain(`--- BEGIN ${SECURITY_CHECKLIST} ---`);
+        expect(withoutCodes(prompts[0] ?? "")).toContain(`--- BEGIN ${SECURITY_CHECKLIST} ---`);
         expect(prompts[0]).toContain(SECURITY_ROW);
       }, NOTED);
     }

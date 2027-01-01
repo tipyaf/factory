@@ -18,6 +18,7 @@ import {
 } from "../../support/architect-repo.ts";
 import { BREAKDOWN, breakdownText, CHECKLIST as BREAKDOWN_CHECKLIST, checklistText as breakdownChecklist, REQUEST_TEXT } from "../../support/planner-repo.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const BEGIN = "--- BEGIN breakdown.md ---";
@@ -105,7 +106,7 @@ describe("REQ-031/S-6 fx spec architect is given the breakdown and keeps to it",
       expect(result.code, output(result)).toBe(0);
       const prompts = await fake.prompts();
       expect(prompts).toHaveLength(1);
-      const prompt = prompts[0] ?? "";
+      const prompt = withoutCodes(prompts[0] ?? "");
       const begin = prompt.indexOf(BEGIN);
       expect(begin).toBeGreaterThanOrEqual(0);
       const heading = prompt.indexOf(FIRST_HEADING, begin);
