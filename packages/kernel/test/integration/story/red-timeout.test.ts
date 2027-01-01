@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls, forgetCalls } from "../../support/check-calls.ts";
@@ -16,6 +17,16 @@ const TEST_LATE = ['import { it } from "vitest";', `it("${TARGET}/AC-1 doubles",
 const LATE_BESIDE_OBJECT = `${TEST_LATE}it("${TARGET}/AC-2 halves", () => { throw { code: 1 }; });\n`;
 const EACH_LATE = ['import { beforeEach, expect, it } from "vitest";', `beforeEach(${NEVER}, 50);`, `it("${TARGET}/AC-2 halves", () => { expect(1).toBe(2); });`, ""].join("\n");
 const ALL_LATE = EACH_LATE.replaceAll("beforeEach", "beforeAll");
+/** Honest reds that quote what Vitest says of a time-out: a label, a diff and a thrown error. */
+const QUOTED = 'Test timed out in 50ms.\\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with \\"testTimeout\\".';
+const QUOTES = [
+  'import { expect, it } from "vitest";',
+  `const QUOTED = "${QUOTED}";`,
+  `it("${TARGET}/AC-1 doubles", () => { expect(1, \`Error: \${QUOTED}\`).toBe(2); });`,
+  `it("${TARGET}/AC-2 halves", () => { expect(\`TestTimeoutError: \${QUOTED}\`).toBe("done"); });`,
+  `it("${TARGET}/AC-2 halves a thrown one", () => { throw new Error(QUOTED); });`,
+  "",
+].join("\n");
 
 /** Fails on an assertion, except in the runs where `late` holds: it then runs out of time. Its first run leaves a file git ignores. */
 function slowTest(late: string): string {
@@ -51,6 +62,8 @@ interface Gates {
   readonly late: readonly Found[];
   /** The problems after a run where a test that throws an object stands beside the late one. */
   readonly besideObject: readonly Found[];
+  /** The problems after a run where each test fails with a text that quotes a time-out, and no other file is late. */
+  readonly quotes: readonly Found[];
 }
 
 let started: Promise<Gates> | undefined;
@@ -62,7 +75,10 @@ const gates = (): Promise<Gates> =>
     for (const [path, text] of [[RED_TEST_FILE, TEST_LATE], [HOOK_FILE, EACH_LATE], [LATE_FILE, ALL_LATE]] as const) await put(story.names.worktree, path, text);
     const late = (await redGate(story)).problems;
     await put(story.names.worktree, RED_TEST_FILE, LATE_BESIDE_OBJECT);
-    return { late, besideObject: (await redGate(story)).problems };
+    const besideObject = (await redGate(story)).problems;
+    await put(story.names.worktree, RED_TEST_FILE, QUOTES);
+    for (const path of [HOOK_FILE, LATE_FILE]) await rm(join(story.names.worktree, path));
+    return { late, besideObject, quotes: (await redGate(story)).problems };
   }));
 
 async function expectTimeout(path: string, text: string, run: keyof Gates = "late"): Promise<void> {
@@ -107,6 +123,10 @@ describe("REQ-086/S-3 the time-outs of the installed Vitest", () => {
 
   it("REQ-086/S-3/AC-3 a file whose beforeAll exceeds its time limit is recognised", async () => {
     await expectTimeout(LATE_FILE, LATE_FILE);
+  });
+
+  it("a test that fails with a text that quotes a time-out is a good red (PR 292, R1-1)", async () => {
+    expect((await gates()).quotes).toEqual([]);
   });
 });
 

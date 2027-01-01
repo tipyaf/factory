@@ -851,6 +851,14 @@ Options of `fx story correct` (REQ-072/S-2):
 
 A refused command writes nothing and exits 1.
 
+### A test that ran out of time
+
+In the red step, a test, a hook of a test or a file that exceeds its time limit is `RED_TEST_TIMEOUT`: it counts neither as failing nor as passing. When every problem of the gate has this code, the gate runs once more before any agent run (REQ-086/S-3).
+
+- **What counts**: only the error that Vitest itself raises. For a test, failed, a message that starts with `TestTimeoutError: Test timed out in <n>ms` or `HookTimeoutError: Hook timed out in <n>ms`; for a file, the whole sentence of Vitest and nothing else. An assertion, a label or a thrown error that quotes the text is a failure as any other, and a test that passed at a retry has passed.
+- **A hook inside a `describe`** (`beforeAll`, `afterAll`) that runs out of time is not recognised: Vitest writes nothing of it in its report. The gate then refuses the file with `the report gives no message: a hook inside a describe threw or ran out of time, or the worker stopped`, and runs no second gate. Put such a hook at the top of the file, or raise its limit.
+- **A limit left**: Vitest gives no class for the error of a file. A hook at the top of a file that throws an error with exactly the sentence of Vitest counts as out of time. The classes exist since Vitest 5; an older one does not name a test out of time.
+
 ### The check of the tests after red
 
 The latest `red`, `review_red` or accepted `ruling` record of the story decides alone, and never an earlier one. It holds one sha256 fingerprint of the files under the component's `test/` folder (host tests left out) and the commit that holds them (REQ-056). A record written before REQ-056 holds one hash per file and is still read.

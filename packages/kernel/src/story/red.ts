@@ -36,17 +36,23 @@ export interface RedCheck {
   readonly testRun?: { readonly files: readonly string[]; readonly unreadable: readonly string[]; readonly runs?: readonly RunnerRun[] };
 }
 
-/** What Vitest says of a hook, and of a test, that exceeds its time limit. */
-const HOOK_TIMEOUT = "Hook timed out in";
-const TEST_TIMEOUTS = ["Test timed out in", HOOK_TIMEOUT];
+/**
+ * The error that Vitest 5 raises for a test, or a hook of it, that exceeds its time limit: the message starts with the
+ * class of the error. An assertion, a label or a thrown error that quotes the text starts with another class.
+ */
+const TEST_TIMEOUT = /^(?:TestTimeoutError: Test|HookTimeoutError: Hook) timed out in \d+ms/;
+
+/** The whole message that Vitest gives a file whose hook exceeded its time limit: it has no class, so nothing may stand around it. */
+const FILE_TIMEOUT = /^Hook timed out in \d+ms[^\n]*\.\nIf this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout"\.$/;
 
 /** Whether a file's own message says that it ran out of time (REQ-086/S-3). Pure. */
 export function fileRanOutOfTime(result: Pick<TestFileResult, "loadError" | "fileError" | "fileTimeout">): boolean {
-  return [result.loadError, result.fileError, result.fileTimeout].some((message) => message?.includes(HOOK_TIMEOUT) === true);
+  return [result.loadError, result.fileError, result.fileTimeout].some((message) => message !== undefined && FILE_TIMEOUT.test(message));
 }
 
 function testRanOutOfTime(test: TestFileResult["tests"][number]): boolean {
-  return test.failureMessages?.some((message) => TEST_TIMEOUTS.some((timeout) => message.includes(timeout))) === true;
+  // A test that passed at a retry keeps the message of its first try.
+  return test.status === "failed" && test.failureMessages?.some((message) => TEST_TIMEOUT.test(message)) === true;
 }
 
 /** Whether the gate is worth a second run before any agent run: time-outs are its only problems (REQ-086/S-3). Pure. */
@@ -85,7 +91,7 @@ export function storyTestFiles(input: { readonly naming: readonly string[]; read
 
 /** The worktree path of a module the load error says is missing, if that is the error. */
 export function missingModule(message: string, file: string): string | undefined {
-  const spec = /Cannot find module '([^']+)'/.exec(message)?.[1];
+  const spec = /^Cannot find module '([^']+)'/.exec(message)?.[1];
   if (spec === undefined || !spec.startsWith(".")) return undefined;
   return normalize(join(dirname(file), spec));
 }
@@ -171,10 +177,14 @@ export function checkRed(check: RedCheck): Problem[] {
     }
   }
   if (!testsOnly && silent === undefined && failing === 0 && check.results.length > 0 && !problems.some((item) => item.code === "RED_NOT_FAILING" || item.code === "RED_LOAD_ERROR" || item.code === "RED_TEST_TIMEOUT")) {
-    problems.push(problem("RED_NOT_FAILING", "no story test fails", 1));
+    const files = check.results.flatMap(({ file, fileError }) => (fileError === undefined ? [] : [`; ${file} failed: ${fileError.split("\n")[0] ?? ""}`]));
+    problems.push(problem("RED_NOT_FAILING", `no story test fails${files.join("")}`, 1));
   }
   return problems;
 }
+
+/** The rules that judge types: the message of another rule can quote the texts below. */
+const TYPE_RULES = "@typescript-eslint/";
 
 /** One linter message, its file relative to the worktree. */
 export interface LintMessage {
@@ -243,7 +253,7 @@ export function relativeImports(file: string, source: string): string[] {
  */
 export function redLintProblems(messages: readonly LintMessage[], testDir: string, missing: readonly string[]): Problem[] {
   return messages
-    .filter((item) => isUnder(item.file, testDir) && !UNRESOLVED_TYPE.test(item.message))
-    .filter((item) => !(missing.includes(item.file) && (ANY_TYPE.test(item.message) || item.rule.startsWith("@typescript-eslint/no-unsafe-"))))
+    .filter((item) => isUnder(item.file, testDir) && !(item.rule.startsWith(TYPE_RULES) && UNRESOLVED_TYPE.test(item.message)))
+    .filter((item) => !(missing.includes(item.file) && item.rule.startsWith(TYPE_RULES) && (ANY_TYPE.test(item.message) || item.rule.startsWith(`${TYPE_RULES}no-unsafe-`))))
     .map((item) => ({ ...problem("RED_LINT", `${item.file}:${String(item.line)} ${item.rule}: ${item.message}`, 1), path: item.file }));
 }

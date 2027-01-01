@@ -93,6 +93,8 @@ describe("REQ-004/S-3 red prompt and load errors", () => {
     const message = "Cannot find module '../../src/math.ts' imported from /x/math.test.ts";
     expect(missingModule(message, FILE)).toBe("packages/kernel/src/math.ts");
     expect(missingModule("Cannot find module 'left-pad' imported from /x", FILE)).toBeUndefined();
+    // A file that throws an error quoting it at load is not a file whose import is missing.
+    expect(missingModule(`expected "${message}" to be ""`, FILE)).toBeUndefined();
     expect(missingModule("Cannot find package '../a.ts'", FILE)).toBeUndefined();
     expect(brief({ results: [{ file: FILE, loadError: message, tests: [] }] })).toEqual([]);
     const other = message.replace("math.ts'", "other.ts'");
