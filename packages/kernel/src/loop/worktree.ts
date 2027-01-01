@@ -26,6 +26,15 @@ export async function changedFiles(worktree: string, options: { readonly renames
   return paths.sort();
 }
 
+/**
+ * Whether something stands at `path` in the worktree itself: what a link on the way leads to has another place. A folder
+ * counts as standing there: that of a submodule, but also one whose name differs by letter case only, on a disk that ignores it.
+ */
+export async function standsIn(worktree: string, path: string): Promise<boolean> {
+  for (const folder of foldersOf(path)) if (!(await lstat(join(worktree, folder)).then((info) => info.isDirectory(), () => false))) return false;
+  return lstat(join(worktree, path)).then(() => true, () => false);
+}
+
 /** Two paths of one file: `other` is a name git tracks, `path` one that it read from the disk. */
 type SameFile = (path: string, other: string) => Promise<boolean>;
 

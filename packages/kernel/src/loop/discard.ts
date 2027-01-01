@@ -1,13 +1,13 @@
 import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, gitFailure, gitOk, type GitResult } from "../git/git.ts";
+import { git, gitFailure, gitIn, gitOk, type GitResult } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
 import { asideFolder, COPY_EMAIL, DISCARD_REASONS, expiredCopies, foldedName, foldersOf, inTheWayOf, keptFolder, keptRef, type CopyTime } from "../story/steps.ts";
 import { clearHandoff, moveInside, removeInside } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { changedFiles, listed, trackedOtherwise, trackedPaths } from "./worktree.ts";
+import { changedFiles, listed, standsIn, trackedOtherwise, trackedPaths } from "./worktree.ts";
 
 /** The command that shows a copy. */
 function showCopy(ref: string): string {
@@ -209,42 +209,54 @@ export interface Discarded {
   readonly kept: string;
 }
 
-/** How many paths one command line takes: the longest names fit too. */
-const NAMED_AT_ONCE = 200;
+/** How many names, and how many lines of git, an error shows. */
+const SHOWN = 10;
 
-/** The tracked files that are missing and that git cannot write, each with what git says of it. */
-type Unwritten = ReadonlyMap<string, string>;
+/** The tracked files that are missing and that git did not write. */
+interface Unwritten {
+  readonly paths: readonly string[];
+  /** What git said, each line once. */
+  readonly reasons: readonly string[];
+}
 
 /**
  * Writes the tracked files that are missing, and the empty folders of submodules. The reset and the clean can delete a
  * tracked file that nobody changed: one that the index names twice, or one seen through a link whose target is then removed.
- * Only the names just found missing are given to git, which also replaces a link or a file that stands in place of one of
- * their folders: the copy has it. A name that is no UTF-8 text cannot be given here, so it counts as not written.
+ * Each file has a run of git of its own, whose exit code alone says whether that file is written: one code for many files
+ * would leave open which of them failed, and a file written in part stands on the disk as the others do. No run takes the
+ * lock of the index (`--index`), so none fails for a lock that another git holds. The next `git status` reads the new
+ * files: one whose line ends in `HEAD` are not those that its rule gives then shows as modified, which stops no discard.
+ * Each file is looked at just before its run, and has no second one: what a person writes in one that stands stays. Git also
+ * replaces a link or a file that stands in place of one of their folders: the copy has it. A name that is no UTF-8 text
+ * cannot be given here, so it counts as not written.
  */
 async function writeMissing(worktree: string): Promise<Unwritten> {
-  const unwritten = new Map<string, string>();
-  const write = async (paths: readonly string[]): Promise<void> => {
-    // On macOS git composes the letters of the names of a command line too.
-    const written = await git(["-c", "core.precomposeunicode=false", "checkout-index", "--quiet", "--index", "--force", "--", ...paths], worktree);
-    if (written.code === 0) return;
-    if (paths.length === 1) {
-      unwritten.set(paths[0] ?? "", gitFailure(written));
-      return;
-    }
-    // One file that git cannot write can stop it before the others: halves find it.
-    const half = Math.ceil(paths.length / 2);
-    await write(paths.slice(0, half));
-    await write(paths.slice(half));
-  };
   const missing = await listed(["ls-files", "--deleted", "-z"], worktree);
-  for (let start = 0; start < missing.length; start += NAMED_AT_ONCE) await write(missing.slice(start, start + NAMED_AT_ONCE));
-  return unwritten;
+  const paths: string[] = [];
+  const reasons = new Set<string>();
+  if (missing.length === 0) return { paths, reasons: [] };
+  const run = await gitIn(worktree);
+  for (const path of missing) {
+    if (await standsIn(worktree, path)) continue;
+    // On macOS git composes the letters of the names of a command line too.
+    const written = await run(["-c", "core.precomposeunicode=false", "checkout-index", "--quiet", "--force", "--", path]);
+    if (written.code === 0) continue;
+    paths.push(path);
+    for (const line of gitFailure(written).split("\n")) reasons.add(line);
+  }
+  return { paths, reasons: [...reasons] };
+}
+
+/** The first of `entries`, and how many more there are. */
+function firstOf(entries: readonly string[], between: string): string {
+  const more = entries.length - SHOWN;
+  return `${entries.slice(0, SHOWN).join(between)}${more > 0 ? `${between}and ${String(more)} more` : ""}`;
 }
 
 /** The refusal of a discard that leaves `paths`. */
-function notClean(worktree: string, paths: readonly string[], unwritten: Unwritten): string {
-  const reasons = [...new Set(unwritten.values())].join("\n");
-  return `WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${paths.join(", ")}${reasons === "" ? "" : `; git says: ${reasons}`}`;
+function notClean(worktree: string, paths: readonly string[], { reasons }: Unwritten): string {
+  const said = reasons.length === 0 ? "" : `; git says: ${firstOf(reasons, "\n")}`;
+  return `WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${firstOf(paths, ", ")}${said}`;
 }
 
 /**
@@ -258,7 +270,7 @@ async function refuseLeftovers(worktree: string, paths: readonly string[], unwri
   const shown = entries.filter((entry) => entry[1] === "D" || (entry[1] !== "M" && thrownAway.has(entry.slice(3)))).map((entry) => entry.slice(3));
   const spelled = await trackedOtherwise(worktree, shown, await trackedPaths(worktree));
   // Those git cannot write too: a mark can hide from the status that they are missing.
-  const left = [...new Set([...shown.filter((path) => !spelled.has(path)), ...unwritten.keys()])];
+  const left = [...new Set([...shown.filter((path) => !spelled.has(path)), ...unwritten.paths])];
   if (left.length > 0) throw new Error(notClean(worktree, left, unwritten));
 }
 
@@ -317,8 +329,8 @@ export async function keepAndDiscard(context: StoryContext, at: string, time: Co
     } catch (error) {
       // Here too: the next commit would take a missing file for a removed one.
       const unwritten = await writeMissing(worktree);
-      if (unwritten.size === 0) throw error;
-      throw new Error(`${reasonOf(error)}; ${notClean(worktree, [...unwritten.keys()], unwritten)}`, { cause: error });
+      if (unwritten.paths.length === 0) throw error;
+      throw new Error(`${reasonOf(error)}; ${notClean(worktree, unwritten.paths, unwritten)}`, { cause: error });
     }
     const unwritten = await writeMissing(worktree);
     const added = await listed(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", kept], worktree);

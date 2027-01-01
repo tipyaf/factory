@@ -28,11 +28,13 @@ describe("REQ-038 the gate canary harness and the missing sandbox", () => {
     }
   });
 
-  it("REQ-038/S-2 the macOS workflow runs the harness, so the gate canaries the Linux job skips can still run by hand", async () => {
+  it("REQ-038/S-2 the macOS workflow runs the harness once, in `pnpm test:macos`, so the gate canaries the Linux job skips can still run by hand", async () => {
     const workflow = parse(await readFile(join(repoRoot, ".github", "workflows", "macos.yml"), "utf8")) as {
       jobs: Record<string, { steps: { run?: string }[] }>;
     };
     const commands = (workflow.jobs["macos"]?.steps ?? []).map((step) => step.run?.trim());
-    expect(commands).toContain("node scripts/gate-canaries.ts");
+    const { scripts } = JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")) as { scripts: Record<string, string> };
+    expect(scripts["test:macos"]).toMatch(/^node scripts\/gate-canaries\.ts && /);
+    expect(commands.filter((command) => command === "pnpm test:macos" || command?.includes("gate-canaries") === true)).toEqual(["pnpm test:macos"]);
   });
 });
