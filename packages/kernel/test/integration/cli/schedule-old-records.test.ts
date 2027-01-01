@@ -1,3 +1,4 @@
+// needs-macos (fails on Linux): it runs agents
 import { describe, expect, it } from "vitest";
 import { withNewBug } from "../../support/new-request.ts";
 import { age, GATES, RUNS, scheduleRecords, STEPS } from "../../support/schedule-run.ts";

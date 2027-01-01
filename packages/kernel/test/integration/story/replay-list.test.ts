@@ -19,14 +19,8 @@ async function replayThroughLink(repo: StoryRepo, worktree: string, target: stri
   await replayOnReviewedTests([{ proof: { command: "true" } }], context).catch(() => undefined);
 }
 
-const PROOFS = [
-  `while read f; do test -e "$f" || exit 1; done < ${LIST}`,
-  `grep -q ${RED_TEST_FILE} ${LIST}`,
-  `test ! -e ${ROUND_TEST}`,
-];
-
-describe("REQ-049/S-4 a proof replay drops the macOS list entries of tests the replay tree does not hold", () => {
-  it("REQ-049/S-4/AC-2 replays a proof that checks the list on the reviewed tests and leaves the story worktree alone", async () => {
+describe("REQ-095/S-1 the replay of the proofs of a review leaves the macOS list as the story committed it", () => {
+  it("REQ-095/S-1/AC-4 replays a proof on the committed text of the list, also when it names a test that the replayed tree does not hold", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await greenDone(repo);
       await mkdir(join(worktree, "scripts"), { recursive: true });
@@ -37,17 +31,20 @@ describe("REQ-049/S-4 a proof replay drops the macOS list entries of tests the r
 
       const context = await openStory(repo.root, TARGET);
       if (Array.isArray(context)) throw new Error("no story");
+      const proofs = [`printf '%s\\n' ${ROUND_TEST} ${RED_TEST_FILE} | cmp - ${LIST}`, `test ! -e ${ROUND_TEST}`];
       const replays = await replayOnReviewedTests(
-        PROOFS.map((command) => ({ proof: { command } })),
+        proofs.map((command) => ({ proof: { command } })),
         context,
       );
 
-      expect(replays.map((replay) => replay.exitCode)).toEqual([0, 0, 0]);
-      expect(await readFile(join(worktree, LIST), "utf8")).toContain(ROUND_TEST);
+      expect(replays.map((replay) => replay.exitCode)).toEqual([0, 0]);
+      expect(await readFile(join(worktree, LIST), "utf8")).toBe(`${ROUND_TEST}\n${RED_TEST_FILE}\n`);
       expect(await git(["status", "--porcelain"], worktree)).toBe("");
     });
   });
+});
 
+describe("REQ-049/S-4 a proof replay drops the macOS list entries of tests the replay tree does not hold", () => {
   it("REQ-049/S-4/AC-2 a list committed as a link to a story worktree file does not rewrite that file", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await greenDone(repo);

@@ -1,3 +1,4 @@
+// needs-macos (not on CI): listed since the first split (7e45c508c) without a recorded reason; it passes in the factory box
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";

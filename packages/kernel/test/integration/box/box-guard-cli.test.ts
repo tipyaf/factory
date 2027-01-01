@@ -1,3 +1,4 @@
+// needs-macos (fails on Linux): it expects a computer that is not a factory box
 import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
