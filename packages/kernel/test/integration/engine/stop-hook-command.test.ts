@@ -1,3 +1,4 @@
+// needs-macos (fails on Linux): it starts the sandbox of the agents
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -235,8 +235,10 @@ describe("the table of this repository", () => {
       ["package.json", "docs/package.json", "package.yaml", "docs/Package.JSON5", ".npmrc", "docs/.NPMRC"],
       ["pnpm-workspace.yaml", "docs/action.yml", ".github/workflows/ci.yml"],
     ].flat();
-    // With the list of platform tests in the tree, a file under docs/ that is no program is a document.
-    const files = [...read, "scripts/macos-integration-tests.txt"].map((path) => ({ path, mode: "100644", text: "" }));
+    // With one test that holds a sign of the table in the tree, a file under docs/ that is no program is a document.
+    // The sign is joined from pieces, so that this file holds none itself.
+    const platformTest = { path: "packages/x/test/integration/mac.test.ts", mode: "100644", text: `run("${["sandbox", "exec"].join("-")}");\n` };
+    const files = [...read.map((path) => ({ path, mode: "100644", text: "" })), platformTest];
     const missed = read.filter((path) => {
       expect(supplyKind(path), path).toBeDefined();
       const scope = decideScope({ tableText, headTableText: tableText, changes: [{ path, oldMode: undefined, newMode: "100644" }], files });
