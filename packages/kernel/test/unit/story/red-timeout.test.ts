@@ -60,7 +60,10 @@ describe("REQ-086/S-3 red gate and a test that ran out of time", () => {
     const report = (failureMessages: unknown): string =>
       JSON.stringify({ testResults: [{ name: "/repo/math.test.ts", status: "failed", assertionResults: [{ title: DOUBLES, status: "failed", failureMessages }] }] });
     expect(readTestReport(report([TEST_TIMEOUT]))).toEqual(JSON.parse(report([TEST_TIMEOUT])));
-    for (const wrong of [TEST_TIMEOUT, 1, {}, [1], [TEST_TIMEOUT, null]]) expect(readTestReport(report(wrong)), JSON.stringify(wrong)).toBeUndefined();
+    // Vitest writes `null` for a thrown value with no message: it hides no time-out beside it
+    for (const messages of [[null], [TEST_TIMEOUT, null]]) expect(readTestReport(report(messages)), JSON.stringify(messages)).toBeDefined();
+    expect(JSON.stringify(readTestReport(report([TEST_TIMEOUT, null])))).toContain("Test timed out in 5000ms.");
+    for (const wrong of [TEST_TIMEOUT, 1, {}, [1], [TEST_TIMEOUT, 1]]) expect(readTestReport(report(wrong)), JSON.stringify(wrong)).toBeUndefined();
   });
 
   it("REQ-086/S-3/AC-2 a test out of time in a tests-only story is not a failing test, and another failing test still is", () => {
