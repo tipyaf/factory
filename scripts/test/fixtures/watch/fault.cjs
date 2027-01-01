@@ -4,10 +4,13 @@
  * - `table`: the process table cannot be read: "start" from the start, "file" while the file `no-table` is there, "once"
  *   or "stop" once or always after SIGTERM; `{ from: n }` once n looks are written, `{ until: n }` before that;
  *   "between" at every reading but those made between two looks, which then come every 100 ms and not every 10 s.
- * - `keep`: SIGKILL does nothing.
+ * - `keep`: SIGKILL does nothing, always or, with "until-signal", before SIGTERM; the file `kept` says that one was sent.
+ * - `drain`: the wait of 200 ms after the end of the command begins (the file `draining`) and ends only after SIGTERM ("held").
  * - `facts`: a tool of the facts does not answer ("silent"), or answers once the watcher has SIGTERM ("after-signal").
  * - `progress`: each reading of the progress file says that one more test file has ended ("more"), or the file cannot be
  *   read once a look has said how many files are done ("lost"), or its removal ends only after SIGTERM ("held").
+ * - `reader`: the empty write that tells that the reader has every byte (the file `waiting`) ends only after 30 s, and the
+ *   file `read-late` then says so ("away").
  * The umask is 0: a file that the watcher makes has the mode that the watcher asks for, whatever the test's own umask.
  */
 const { AsyncLocalStorage } = require("node:async_hooks");
@@ -91,8 +94,35 @@ cp.execFile = Object.assign((file, args, ...rest) => execFile(file, args, ...res
   [promisify.custom]: (file, args, options) => custom(...swap(file, args, options)),
 });
 
-if (fault.keep === true) {
+if (fault.keep !== undefined) {
   const { kill } = process;
-  process.kill = (pid, signal) => (signal === "SIGKILL" ? true : kill.call(process, pid, signal));
+  process.kill = (pid, signal) => {
+    if (signal !== "SIGKILL" || (fault.keep === "until-signal" && signalled)) return kill.call(process, pid, signal);
+    writeFileSync("kept", "");
+    return true;
+  };
+}
+
+if (fault.reader === "away") {
+  const writeOut = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk, ...rest) => {
+    if (chunk !== "") return writeOut(chunk, ...rest);
+    writeFileSync("waiting", "");
+    setTimeout(() => {
+      writeFileSync("read-late", "");
+      rest.at(-1)();
+    }, 30_000);
+    return true;
+  };
+}
+
+if (fault.drain === "held") {
+  const after = globalThis.setTimeout;
+  const held = (call, ...rest) => (signalled ? call(...rest) : after(held, 20, call, ...rest));
+  globalThis.setTimeout = (call, ms, ...rest) => {
+    if (ms !== 200) return after(call, ms, ...rest);
+    writeFileSync("draining", "");
+    return after(held, 20, call, ...rest);
+  };
 }
 syncBuiltinESMExports();
