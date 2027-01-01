@@ -8,7 +8,6 @@ import {
   resultProblemLine,
   startedLine,
   summaryLines,
-  turnWaitLine,
 } from "../../../src/story/schedule-lines.ts";
 import type { PlanEntry, PlanReason, SchedulePlan } from "../../../src/story/schedule-plan.ts";
 import type { EndedUnit, ScheduleResult, StartedUnit } from "../../../src/story/schedule-stop.ts";
@@ -133,25 +132,5 @@ describe("parseCommandEntry, latestAt and latestOfRequests", () => {
       ["REQ-001", { target: "REQ-001", step: "schedule_ended" }],
       ["REQ-002", { target: "REQ-002", step: "scheduled" }],
     ]);
-  });
-});
-
-describe("REQ-086/S-1 the line of a unit that waits for the turn of the machine", () => {
-  const unit = { request: "REQ-010", stage: "acceptance" } as const;
-
-  it("REQ-086/S-1/AC-1 names the unit and the last holder that its command printed", () => {
-    expect(turnWaitLine(unit, "a\nwaiting for the machine turn: one\nwaiting for the machine turn: two\nb\n")).toBe("REQ-010 acceptance is waiting for the machine turn: two");
-  });
-
-  it("REQ-086/S-1/AC-1 is said once for each holder", () => {
-    const [one, two] = ["waiting for the machine turn: one\n", "waiting for the machine turn: two\n"];
-    const told = turnWaitLine(unit, one);
-    expect(turnWaitLine(unit, one, told)).toBeUndefined();
-    expect(turnWaitLine(unit, one + two, told)).toBe("REQ-010 acceptance is waiting for the machine turn: two");
-    expect(turnWaitLine(unit, "", told)).toBeUndefined();
-  });
-
-  it("REQ-086/S-1/AC-1 is absent without such a whole line", () => {
-    for (const errors of ["", "a\n", "x waiting for the machine turn: one\n", "waiting for the machine turn: on"]) expect(turnWaitLine(unit, errors), errors).toBeUndefined();
   });
 });

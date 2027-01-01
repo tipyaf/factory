@@ -79,12 +79,14 @@ describe("REQ-086/S-1 the preflight and the turn of the machine", () => {
     expect(document.free).toBe(false);
   });
 
-  it("REQ-086/S-1/AC-5 a change of code runs no test step before the turn, and its steps see FX_MACHINE=skip", async () => {
+  it("REQ-086/S-1/AC-5 a change of code runs no test step before the turn, then proves the commit that stands after the wait, and its steps see FX_MACHINE=skip", async () => {
     const { code, freeAfter } = await run();
     expect(code.testedEarly).toBe(false);
     expect(code.seen, code.output).toBe("skip");
     expect(code.end, code.output).toEqual({ code: 0, signal: null });
     expect(freeAfter).toBe(true);
+    expect(code.stdout.split("\n"), code.output).toContain(`head ${code.head}`);
+    expect(stepLine(code.stdout, "clean")?.startsWith("step clean pass"), code.output).toBe(true);
   });
 
   it("REQ-086/S-1/AC-5 stops with exit code 1, before its steps, when the turn cannot be taken", async () => {
@@ -92,11 +94,5 @@ describe("REQ-086/S-1 the preflight and the turn of the machine", () => {
     expect(noTurn.end, noTurn.output).toEqual({ code: 1, signal: null });
     expect(noTurn.output).toMatch(/^preflight: the turn of the machine cannot be taken in .*bad-home.*FX_MACHINE=skip/m);
     expect(noTurn.tested).toBe(false);
-  });
-
-  it("REQ-086/S-1/AC-5 proves the commit that stands after the wait", async () => {
-    const { code } = await run();
-    expect(code.stdout.split("\n"), code.output).toContain(`head ${code.head}`);
-    expect(stepLine(code.stdout, "clean")?.startsWith("step clean pass"), code.output).toBe(true);
   });
 });

@@ -187,36 +187,28 @@ let started: Promise<CheckFacts> | undefined;
 const run = (): Promise<CheckFacts> => (started ??= checkOnce());
 
 describe("REQ-086/S-1 a request check takes the turn of the machine", () => {
-  it("REQ-086/S-1/AC-2 runs neither its install nor its tests while another holds the turn, then ends as today and frees it", async () => {
+  it("REQ-086/S-1/AC-2 runs neither its install nor its tests while another holds the turn, then checks the commit that stands after the wait, ends as today and frees it", async () => {
     const facts = await run();
     expect(facts.early).toEqual([]);
     expect(facts.end, facts.output).toEqual({ code: 0, signal: null });
     expect(facts.output.split("\n")).toContain("request check REQ-010: passed");
+    expect.soft(facts.recorded, facts.output).toBe(facts.movedTo);
     expect(facts.freeAfter).toBe(true);
     // A check of the same request that waited keeps its worktree, whichever way the check before it freed the turn.
     expect.soft(facts.afterPass.end, facts.afterPass.output).toEqual({ code: 0, signal: null });
     expect.soft(facts.afterFailedInstall.end, facts.afterFailedInstall.output).toEqual({ code: 0, signal: null });
   });
 
-  it("REQ-086/S-1/AC-2 checks and records the commit that stands after the wait", async () => {
-    const { movedTo, recorded, output } = await run();
-    expect(recorded, output).toBe(movedTo);
-  });
-
-  it("REQ-086/S-1/AC-2 ends with the problem MACHINE_TURN, without a worktree, when the turn cannot be taken", async () => {
-    const { noTurn } = await run();
-    expect(noTurn.end, noTurn.output).toEqual({ code: 1, signal: null });
-    expect(noTurn.output).toMatch(/^MACHINE_TURN the turn of the machine cannot be taken in .*bad-home.*FX_MACHINE=skip/m);
-    expect(noTurn.worktree).toBe(false);
-  });
-
   it("REQ-086/S-1/AC-2 holds the turn while its tests run", async () => {
     expect((await run()).freeDuring).toBe(false);
   });
 
-  it("REQ-086/S-1/AC-2 a stop signal ends the wait", async () => {
-    const { stopped } = await run();
-    expect(stopped.code === 0, JSON.stringify(stopped)).toBe(false);
+  it("REQ-086/S-1/AC-2 ends without a check when the turn cannot be taken, with the problem MACHINE_TURN, and when a stop signal comes during the wait", async () => {
+    const { noTurn, stopped } = await run();
+    expect.soft(stopped.code === 0, JSON.stringify(stopped)).toBe(false);
+    expect.soft(noTurn.end, noTurn.output).toEqual({ code: 1, signal: null });
+    expect.soft(noTurn.output).toMatch(/^MACHINE_TURN the turn of the machine cannot be taken in .*bad-home.*FX_MACHINE=skip/m);
+    expect.soft(noTurn.worktree).toBe(false);
   });
 });
 

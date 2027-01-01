@@ -1,7 +1,5 @@
-import { waitingMessage } from "@factory/kernel/src/story/machine-turn.ts";
-import { turnWaitLine } from "@factory/kernel/src/story/schedule-lines.ts";
 import { describe, expect, it } from "vitest";
-import { nextAction, turnWaitLines } from "../../../src/rules/service.ts";
+import { nextAction } from "../../../src/rules/service.ts";
 
 type Facts = Parameters<typeof nextAction>[0];
 
@@ -111,21 +109,5 @@ describe("REQ-074/S-7 nextAction", () => {
               }
     expect(seen).toBe(864);
     expect(wrong).toEqual([]);
-  });
-});
-
-describe("REQ-086/S-1 the lines of the scheduler that the service prints", () => {
-  const holder = { pid: 12, command: "fx request check REQ-010", checkout: "/tmp/a", time: "2027-01-01T10:00:00.000Z" };
-  const lineOf = (message: string): string => turnWaitLine({ request: "REQ-901", stage: "acceptance" }, `${message}\n`) ?? "no line";
-
-  it("REQ-086/S-1/AC-1 are the lines of the kernel for a known and an unknown holder", () => {
-    const lines = [lineOf(waitingMessage(holder)), lineOf(waitingMessage(undefined))];
-    expect(turnWaitLines(lines)).toEqual(lines);
-  });
-
-  it("REQ-086/S-1/AC-1 are no line of another form, and none with a character that is not printed", () => {
-    const good = lineOf(waitingMessage(holder));
-    const bad = ["", "started REQ-901 acceptance: fx request accept REQ-901", `x ${good}`, `${good} x`, good.replace("REQ-901", "REQ-x"), good.replace("/tmp/a", "/tmp/\u001b[2J"), good.replace("/tmp/a", "/tmp/\u202ea"), lineOf("waiting for the machine turn: free text")];
-    expect(turnWaitLines(bad)).toEqual([]);
   });
 });

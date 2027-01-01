@@ -45,14 +45,12 @@ function expectTimeout(kind: "code" | "tests", result: TestFileResult, title?: s
 }
 
 describe("REQ-086/S-3 red gate and a test that ran out of time", () => {
-  it("REQ-086/S-3/AC-1 a test out of time is reported with its title, alone and beside a test that fails on an assertion", () => {
+  it("REQ-086/S-3/AC-1 a test out of time, by its own limit or by the one of a hook, is reported with its title, alone and beside a test that fails on an assertion", () => {
     expectTimeout("code", { file: FILE, tests: [ran(DOUBLES, "failed", TEST_TIMEOUT)] }, DOUBLES);
     expectTimeout("code", { file: FILE, tests: [ran(DOUBLES, "failed", TEST_TIMEOUT), ran(HALVES, "failed", ASSERTION)] }, DOUBLES);
     // any of the messages counts, and a hook of the test too
     expectTimeout("code", { file: FILE, tests: [ran(DOUBLES, "failed", ASSERTION, HOOK_TIMEOUT), ran(HALVES, "failed", ASSERTION)] }, DOUBLES);
-  });
-
-  it("REQ-086/S-3/AC-1 a limit that is a fraction, and a hook around the tests, are out of time too", () => {
+    // a hook around the tests, and a limit that is a fraction
     const around = (hook: string, phase: string): string => `The ${phase} phase of "${hook}" hook timed out after 50ms.`;
     for (const phase of ["setup", "teardown"]) {
       for (const message of [`Error: ${around("aroundEach", phase)}`, `Error: ${around("aroundEach", phase)}\n    at math.test.ts:1:1`]) {
@@ -155,7 +153,7 @@ describe("REQ-086/S-3 what the report says of a file (PR 292)", () => {
     for (const kind of ["code", "tests"] as const) {
       const found = problems(kind, [unsaid]).find((item) => item.code === (kind === "code" ? "RED_NOT_FAILING" : "TEST_FILE_FAILED"));
       expect(found?.message, kind).toContain(FILE);
-      expect(found?.message, kind).toContain("a hook inside a describe threw or ran out of time, or the worker stopped");
+      expect(found?.message, kind).toContain("the report gives no message and no cause; for example, a describe has no test");
     }
   });
 });

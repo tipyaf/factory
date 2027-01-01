@@ -1,3 +1,5 @@
+import { waitingMessage } from "@factory/kernel/src/story/machine-turn.ts";
+import { turnWaitLine } from "@factory/kernel/src/story/schedule-lines.ts";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -128,10 +130,13 @@ describe("REQ-074/S-7 core service", () => {
   });
 
   it("REQ-086/S-1/AC-1 prints while the scheduler runs who holds the turn that a stage waits for, and no other line of it", async () => {
-    const wait = (request: string, holder: string): string => `${request} acceptance is waiting for the machine turn: ${holder}, pid 12, since 2027-01-01T10:00:00.000Z`;
-    const [first, second] = [wait("REQ-901", "fx request check REQ-010 of /tmp/é"), wait("REQ-901", "scripts/preflight.ts of /tmp/b")];
+    // The lines are those of the kernel, for a known and an unknown holder.
+    const lineOf = (message: string): string => turnWaitLine({ request: "REQ-901", stage: "acceptance" }, `${message}\n`) ?? "no line";
+    const first = lineOf(waitingMessage({ pid: 12, command: "fx request check REQ-010", checkout: "/tmp/é", time: "2027-01-01T10:00:00.000Z" }));
+    const second = lineOf(waitingMessage(undefined));
+    const bad = ["", "started REQ-901 acceptance: free text", `x ${first}`, `${first} x`, first.replace("REQ-901", "REQ-x"), first.replace("/tmp/é", "/tmp/\u001b[2J"), first.replace("/tmp/é", "/tmp/\u202ea"), lineOf("waiting for the machine turn: free text")];
     // The second line comes in two parts.
-    const errors = [`started REQ-901 acceptance: free text\n${first}\n${wait("REQ-902", "\u001b[2Jx of /tmp/c")}\n${second.slice(0, 30)}`, `${second.slice(30)}\n`];
+    const errors = [`${[...bad, first, ...bad].join("\n")}\n${second.slice(0, 30)}`, `${second.slice(30)}\n`];
     const home = await serviceHome({ answers: [IDLE], hold: true, errors });
     const service = startService(home);
     const told = () => { expect(linesWith(service.output(), "machine turn").map((line) => line.slice(line.indexOf(" ") + 1))).toEqual([first, second]); };

@@ -51,8 +51,8 @@ export function readTestReport(text: string): TestReport | undefined {
   }
 }
 
-/** Vitest writes nothing, on the file or on a test, of a hook inside a `describe` that failed: the gate cannot know which it was. */
-const UNSAID = "the report gives no message: a hook inside a describe threw or ran out of time, or the worker stopped";
+/** Vitest writes nothing, on the file or on a test, of these causes: the gate cannot know which it was. */
+const UNSAID = "the report gives no message and no cause; for example, a describe has no test, a hook inside a describe threw or ran out of time, or the worker stopped";
 
 /** The result of one file of a report; `file` is its path relative to the worktree. Pure. */
 export function fileResult(entry: NonNullable<TestReport["testResults"]>[number], file: string): TestFileResult {
