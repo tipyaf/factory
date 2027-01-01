@@ -1,5 +1,5 @@
 #!/bin/bash
-# Which files of scripts/macos-integration-tests.txt pass in the factory box? Runs them one by one, one line per file.
+# Which integration files that need macOS pass in the factory box? Runs them one by one, one line per file.
 # A measurement, run by hand: no check calls it.
 # Usage (in the box, as dev, dependencies installed): bash scripts/macos-list-in-box.sh <repo-folder>
 # Line: `pass|FAIL|NONE <seconds>s <file> | <test counts of vitest>`, the logs in /tmp/box-macos-list/.
@@ -13,8 +13,7 @@ out=/tmp/box-macos-list
 limit="${FILE_TIMEOUT:-900}"
 [ "$(uname -s)" = Linux ] || { echo "this runs in the box, not on $(uname -s)" >&2; exit 2; }
 cd "$repo" || exit 2
-list=scripts/macos-integration-tests.txt
-[ -r "$list" ] || { echo "no $list in $repo" >&2; exit 2; }
+list="$(node scripts/check-platform-tests.ts --list)" || exit 2
 mkdir -p "$out"
 passed=0
 failed=0
@@ -35,6 +34,6 @@ while IFS= read -r file; do
   fi
   if [ "$result" = pass ]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
   printf '%s %4ss %s | %s\n' "$result" $(($(date +%s) - start)) "$file" "$tests"
-done < <(grep -vE '^[[:space:]]*(#|$)' "$list")
+done <<<"$list"
 echo "$passed passed, $failed not passed"
 [ "$failed" -eq 0 ]

@@ -116,7 +116,7 @@ describe("findReliance", () => {
 });
 
 describe("preflight.sh", () => {
-  // The reliance is for macOS only, so this file is in scripts/macos-integration-tests.txt: a proof of the macOS tests runs it.
+  // The reliance is for macOS only, so this file needs macOS: a proof of the macOS tests runs it.
   const full = ["typecheck", "lint", "unused", "test:linux", "test:macos"];
   const FILES: Readonly<Record<string, string>> = {
     // No security scan: it is not what these tests look at.
@@ -126,8 +126,7 @@ describe("preflight.sh", () => {
     "scripts/check-toolchain-pins.ts": "",
     "scripts/check-platform-tests.ts": "",
     "scripts/gate-canaries.ts": "",
-    "scripts/macos-integration-tests.txt": "packages/kernel/test/integration/story/mac.test.ts\n",
-    // The list and the folders are those of the config: the preflight keeps no copy of them, and its commands do not get what the
+    // The files and the folders are those of the config: the preflight keeps no copy of them, and its commands do not get what the
     // config sets in the environment.
     "vitest.integration.macos.config.ts":
       'process.env["LEAK"] = " leaked";\nexport default { test: { include: ["packages/kernel/test/integration/story/mac.test.ts", "packages/*/test/integration/host/*.test.ts", "scripts/test/integration/host/*.test.ts"] } };\n',
@@ -165,8 +164,8 @@ describe("preflight.sh", () => {
     expect(calls).toEqual(reduced);
   });
 
-  it("runs everything when the macOS config gives no files", () => {
-    const { root, checked } = repository({ ...FILES, "vitest.integration.macos.config.ts": "export default {};\n" });
+  it("runs everything when the macOS config throws", () => {
+    const { root, checked } = repository({ ...FILES, "vitest.integration.macos.config.ts": 'throw new Error("a fault");\n' });
     recorded(root, record(checked));
     const { block, calls } = preflight(root);
     expect(block).not.toContain("relies");

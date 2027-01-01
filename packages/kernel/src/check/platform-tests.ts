@@ -21,6 +21,11 @@ export interface PlatformTests {
   readonly problems: readonly Problem[];
 }
 
+/** The list that the computation replaced: nothing reads it. */
+export const DELETED_LIST = "scripts/macos-integration-tests.txt";
+
+const MISSING = "PLATFORM_SIGNS_MISSING";
+const LIST_BACK = "PLATFORM_LIST_NOT_READ";
 const REFUSED = "PLATFORM_LINE_REFUSED";
 const NOTHING = "PLATFORM_SIGNS_FIND_NOTHING";
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -132,4 +137,19 @@ export function platformTests(files: readonly SourceText[], signs: PlatformSigns
   }
   if (!found) problems.push(problem(NOTHING, "the signs of `platform_tests` find nothing: no text of `only` and no helper shows a test that needs macOS", 1));
   return { tests, problems };
+}
+
+/** Who asks: the guard, the configurations of Vitest, or the step `flaky` of the preflight. */
+export type PlatformReader = "guard" | "vitest" | "preflight";
+
+/**
+ * What stops a reader. `signs` is undefined when the table has no `platform_tests`: the preflight then has no test to leave
+ * out. The guard alone refuses the deleted list.
+ */
+export function platformFaults(reader: PlatformReader, files: readonly SourceText[], signs: PlatformSigns | undefined): readonly Problem[] {
+  const missing = problem(MISSING, "the signs of the tests that need macOS are missing: the table has no valid `platform_tests`", 1);
+  const computed = signs === undefined ? (reader === "preflight" ? [] : [missing]) : platformTests(files, signs).problems;
+  if (reader !== "guard" || !files.some((file) => file.path === DELETED_LIST)) return computed;
+  const message = `${DELETED_LIST} is not read any more: delete it. A test that needs macOS and whose text shows no sign of \`platform_tests\` says so with the line \`// needs-macos (<why>): <the reason, in words>\`, where <why> is \`${WORDS.join("` or `")}\``;
+  return [...computed, { ...problem(LIST_BACK, message, 1), path: DELETED_LIST }];
 }
