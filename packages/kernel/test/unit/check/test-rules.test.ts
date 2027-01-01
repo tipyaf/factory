@@ -142,6 +142,14 @@ describe("a comment hides no test", () => {
       const none = [`it("a", { "timeout":${gap}0 }, run);`, `it("a", {${gap}"skip":${gap}false }, run);`, `f(a,${gap}'"testTimeout": 5');`];
       expect(none.filter((form) => disabledTestLines(form).length + timeLimitLines(form).length !== 0), gap).toEqual([]);
     }
+    // A key in a comment or in the text of a string is none, and does not hide the one after it.
+    for (const key of ['"skip": true', '"timeout": 5']) {
+      const texts = [`/* ${key} */ retry: 1`, `retry: 1 /* , ${key}, */`, `name: '{ ${key} }'`, `name: ', ${key}, '`];
+      for (const text of texts) {
+        expect([...disabledTestLines(`it("a", { ${text} }, run);`), ...timeLimitLines(`it("a", { ${text} }, run);`)], text).toEqual([]);
+        expect([...disabledTestLines(`it("a", { ${text}\n, ${key} }, run);`), ...timeLimitLines(`it("a", { ${text}\n, ${key} }, run);`)], text).toHaveLength(1);
+      }
+    }
     // A limit is reported on its own line, not on the one of the comment before it.
     expect(timeLimitLines('it("a", run, // slow\n  500);')).toEqual([2]);
   });

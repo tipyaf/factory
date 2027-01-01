@@ -196,7 +196,7 @@ const CONFIG_LIMIT = /\b(?:testTimeout|hookTimeout)\s*:(?!\s*0\b)|(?<=[{,]\s*)(?
 const QUOTED_CONFIG_KEY = /(["'])(?:testTimeout|hookTimeout)\1\s*:/g;
 const OPTION_LIMIT = /\btimeout\b(?!\s*:\s*0\b)/;
 /** Read in `text`, where a quoted key is still there. */
-const QUOTED_LIMIT = /(?<=[{,]\s*)(["'])timeout\1\s*:(?!\s*0\s*[,}])/;
+const QUOTED_LIMIT = /(?<=[{,]\s*)(["'])timeout\1\s*:(?!\s*0\s*[,}])/g;
 const SPREAD = /(?<=[{,]\s*)\.\.\./;
 /** A key of the options that stops a test, or the others, unless it says `false`. */
 const DISABLING_KEY = /(?<=[{,]\s*)(?:only|skip|todo)(?![\w$])(?!\s*:\s*false\s*[,}])/g;
@@ -328,7 +328,9 @@ function runningCalls({ code, templates }: Read, from: number): { readonly calls
 }
 
 const isObject = (argument: Argument | undefined): argument is Argument => argument?.code.trimStart().startsWith("{") === true;
-const textOf = ({ text }: Read, argument: Argument): string => text.slice(argument.start, argument.start + argument.code.length);
+/** Where the quoted keys that `pattern` finds in an argument stand in it. The colon of a key is code: text in a string is none. */
+const quotedKeys = ({ text }: Read, { start, code }: Argument, pattern: RegExp): readonly number[] =>
+  [...text.slice(start, start + code.length).matchAll(pattern)].filter((key) => code.charAt(key.index + key[0].length - 1) === ":").map((key) => key.index);
 const lineNumbers = (source: string, found: readonly number[]): readonly number[] =>
   [...new Set(found.map((index) => source.slice(0, index).split("\n").length))].sort((a, b) => a - b);
 
@@ -367,8 +369,8 @@ export function disabledTestLines(source: string, path?: string, literals?: read
     found.push(...modifiers);
     for (const [, options] of calls) {
       if (!isObject(options)) continue;
-      const keys = [...options.code.matchAll(DISABLING_KEY), ...textOf(file, options).matchAll(QUOTED_DISABLING_KEY)];
-      for (const key of keys) found.push(options.start + key.index);
+      const keys = [...[...options.code.matchAll(DISABLING_KEY)].map((key) => key.index), ...quotedKeys(file, options, QUOTED_DISABLING_KEY)];
+      for (const key of keys) found.push(options.start + key);
     }
   }
   return lineNumbers(source, found);
@@ -419,7 +421,7 @@ export function timeLimitLines(source: string, literals?: readonly Literal[]): r
     for (const args of runningCalls(file, match.index + match[0].length).calls) {
       const options = hook ? undefined : args[1];
       const object = isObject(options);
-      if (object && (OPTION_LIMIT.test(options.code) || SPREAD.test(options.code) || QUOTED_LIMIT.test(textOf(file, options)))) {
+      if (object && (OPTION_LIMIT.test(options.code) || SPREAD.test(options.code) || quotedKeys(file, options, QUOTED_LIMIT).length > 0)) {
         found.push(written(options));
       }
       // With options before it, the third argument is the function.
