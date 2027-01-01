@@ -10,7 +10,7 @@ import { requestStatus } from "../packages/kernel/src/measure/status.ts";
 import { takeMachineTurn } from "../packages/kernel/src/state/machine-turn.ts";
 import { MACHINE_MARK } from "../packages/kernel/src/story/machine-turn.ts";
 import { parseRecords } from "../packages/kernel/src/measure/status-format.ts";
-import { withTestWorkers } from "../packages/kernel/src/engine/env.ts";
+import { withTestWorkers } from "../packages/kernel/src/story/test-workers.ts";
 import { readLoopConfig, readSchedulerConfig } from "../packages/kernel/src/story/config.ts";
 import type { StepRecord } from "../packages/kernel/src/story/steps.ts";
 import { scanRepository } from "./npx-check.ts";

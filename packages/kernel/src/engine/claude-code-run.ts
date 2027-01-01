@@ -19,7 +19,7 @@ import { bandOf, type ContextConfig } from "../story/context-config.ts";
 import { contextDecision, type ContextAlert } from "../story/context-handoff.ts";
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, ContextStop } from "./engine.ts";
-import { withTestWorkers } from "./env.ts";
+import { withTestWorkers } from "../story/test-workers.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { hooksDirOf, worktreeFolderProblem } from "../git/git.ts";
 import { worktreeProtectedPaths } from "../story/worktree-git.ts";
