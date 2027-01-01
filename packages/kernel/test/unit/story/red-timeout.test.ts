@@ -52,6 +52,22 @@ describe("REQ-086/S-3 red gate and a test that ran out of time", () => {
     expectTimeout("code", { file: FILE, tests: [ran(DOUBLES, "failed", ASSERTION, HOOK_TIMEOUT), ran(HALVES, "failed", ASSERTION)] }, DOUBLES);
   });
 
+  it("REQ-086/S-3/AC-1 a limit that is a fraction, and a hook around the tests, are out of time too", () => {
+    const around = (hook: string, phase: string): string => `The ${phase} phase of "${hook}" hook timed out after 50ms.`;
+    for (const phase of ["setup", "teardown"]) {
+      for (const message of [`Error: ${around("aroundEach", phase)}`, `Error: ${around("aroundEach", phase)}\n    at math.test.ts:1:1`]) {
+        expectTimeout("code", { file: FILE, tests: [ran(DOUBLES, "failed", message), ran(HALVES, "failed", ASSERTION)] }, DOUBLES);
+      }
+      expectTimeout("code", { file: FILE, fileError: around("aroundAll", phase), tests: [ran(DOUBLES, "skipped")] });
+    }
+    for (const message of [TEST_TIMEOUT, HOOK_TIMEOUT]) expectTimeout("code", { file: FILE, tests: [ran(DOUBLES, "failed", message.replace("000ms", "000.3333333333333ms"))] }, DOUBLES);
+    expectTimeout("code", { file: FILE, fileError: FILE_TIMEOUT.replace("10000ms", "50.5ms"), tests: [ran(DOUBLES, "skipped")] });
+    // Quoted in another text, it is a failure as any other.
+    for (const quote of [`AssertionError: ${around("aroundEach", "setup")}: expected 1 to be 2`, `Error: ${around("aroundEach", "setup")} Not really`]) {
+      expect(problems("code", [{ file: FILE, tests: [ran(DOUBLES, "failed", quote), ran(HALVES, "failed", ASSERTION)] }]), quote).toEqual([]);
+    }
+  });
+
   it("REQ-086/S-3/AC-1 a test that names no criterion is reported in a tests-only story only", () => {
     const tests = [ran("helper agrees", "failed", TEST_TIMEOUT), ran(DOUBLES, "failed", ASSERTION), ran(HALVES, "failed", ASSERTION)];
     expect(problems("code", [{ file: FILE, tests }])).toEqual([]);

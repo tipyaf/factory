@@ -9,10 +9,11 @@ export function startedLine(unit: StartedUnit): string {
   return `started ${unit.request} ${unit.stage}: fx ${unit.command.join(" ")}`;
 }
 
-/** The line of a unit whose command waits for the turn of the machine, from the last whole line of `errors` that says so. Pure. */
-export function turnWaitLine(unit: Pick<StartedUnit, "request" | "stage">, errors: string): string | undefined {
-  const line = errors.split("\n").slice(0, -1).findLast((candidate) => candidate.startsWith(WAITING));
-  return line === undefined ? undefined : `${unit.request} ${unit.stage} is ${line}`;
+/** The line of a unit whose command waits for the turn of the machine, from the last whole line of `errors` that says so; undefined when it is the line `told` already. Pure. */
+export function turnWaitLine(unit: Pick<StartedUnit, "request" | "stage">, errors: string, told?: string): string | undefined {
+  const found = errors.split("\n").slice(0, -1).findLast((candidate) => candidate.startsWith(WAITING));
+  const line = found === undefined ? undefined : `${unit.request} ${unit.stage} is ${found}`;
+  return line === told ? undefined : line;
 }
 
 function outputLine(label: string, text: string): string[] {

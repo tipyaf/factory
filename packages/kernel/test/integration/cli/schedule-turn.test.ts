@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { HOLDER_COMMAND, holdTurn, says, waitingLine, withTurnHome } from "../../support/machine-turn.ts";
-import { age, GATES, landOnBranch, STEPS, withRunRepo } from "../../support/schedule-run.ts";
+import { age, childrenNow, GATES, landOnBranch, STEPS, withRunRepo } from "../../support/schedule-run.ts";
 import { endWithin } from "../../support/signals.ts";
 
 // The configuration of the integration tests sets the marker, and this test is about the wait.
@@ -16,6 +16,8 @@ it("REQ-086/S-1/AC-1 the scheduler prints, once for each holder, who holds the t
       const scheduler = world.processes.start(["schedule", "run", "--json"], root, { HOME: world.home, FX_ACTOR: "orchestrator" });
       try {
         await says(scheduler, line(first));
+        // In a group of its own: known here, so that it ends with the test also when the scheduler leaves it.
+        world.processes.add(...(childrenNow(root)?.children ?? []).flatMap(({ pid }) => (typeof pid === "number" ? [pid] : [])));
         // Time for three more cycles of the scheduler, which says it once.
         await new Promise((settle) => setTimeout(settle, 3500));
         expect(scheduler.output().split("is waiting for the machine turn").length - 1, scheduler.output()).toBe(1);

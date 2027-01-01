@@ -693,8 +693,8 @@ class Scheduler {
   private tellTurnWaits(): void {
     for (const item of this.live) {
       if (item.result !== undefined) continue;
-      const line = turnWaitLine(item.unit, tailOf(item.output.fds.stderr));
-      if (line === undefined || line === item.turnWait) continue;
+      const line = turnWaitLine(item.unit, tailOf(item.output.fds.stderr), item.turnWait);
+      if (line === undefined) continue;
       item.turnWait = line;
       this.print(line);
     }

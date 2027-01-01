@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
@@ -60,6 +60,21 @@ describe("REQ-086/S-1 the turn of the machine", () => {
         if (what === "the record") expect(await turnIsFree(world.home)).toBe(true);
         await rm(folder, { recursive: true, force: true });
       }
+    });
+  });
+
+  it("REQ-086/S-1/AC-1 a lock file that cannot be written, which locks nothing, gives nobody the turn", async () => {
+    await withTurnHome(async (world) => {
+      const folder = join(world.home, ".fx");
+      (await takeLockIn(folder, "machine-turn", 0))?.release();
+      await chmod(join(folder, "machine-turn.sqlite"), 0o444);
+      const asked = takeMachineTurn({ home: world.home, checkout: world.checkout, command: "x", env: {}, print: () => undefined });
+      if (process.getuid?.() === 0) {
+        // The user root writes every file: its lock holds.
+        const turn = await asked;
+        expect(await turnIsFree(world.home)).toBe(false);
+        await turn?.release();
+      } else await expect(asked).rejects.toThrow(/EACCES.*machine-turn\.sqlite.*FX_MACHINE=skip/);
     });
   });
 

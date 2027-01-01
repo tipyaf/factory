@@ -3,7 +3,7 @@
  * checks take turns. The reason of the limit: two full runs at once gained nothing and pushed tests over their time limit
  * (2026-12-30). It is looked at again when a measure shows that the machine carries two.
  */
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { access, constants, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readHolder, skipsTurn, turnFailure, waitingMessage, type TurnHolder } from "../story/machine-turn.ts";
 import { takeLockIn } from "./held-lock.ts";
@@ -52,6 +52,11 @@ export async function takeMachineTurn(request: TurnRequest): Promise<MachineTurn
 async function takeTurnIn(folder: string, request: TurnRequest): Promise<MachineTurn> {
   const record = join(folder, `${NAME}.json`);
   let lock = await takeLockIn(folder, NAME, 0);
+  // SQLite opens a file that it cannot write for reading only, and then locks nothing: two commands would hold the turn.
+  await access(join(folder, `${NAME}.sqlite`), constants.W_OK).catch((error: unknown) => {
+    lock?.release();
+    throw error;
+  });
   while (lock === undefined) {
     request.print(waitingMessage(readHolder(await readFile(record, "utf8").catch(() => undefined))));
     lock = await takeLockIn(folder, NAME, request.repeatMs ?? REPEAT_MS);

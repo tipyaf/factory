@@ -38,12 +38,13 @@ export interface RedCheck {
 
 /**
  * The error that Vitest 5 raises for a test, or a hook of it, that exceeds its time limit: the message starts with the
- * class of the error. An assertion, a label or a thrown error that quotes the text starts with another class.
+ * class of the error. An assertion, a label or a thrown error that quotes the text starts with another class. Only the
+ * error of `aroundEach` has no class of its own, so its whole sentence must be there. A limit can be a fraction.
  */
-const TEST_TIMEOUT = /^(?:TestTimeoutError: Test|HookTimeoutError: Hook) timed out in \d+ms/;
+const TEST_TIMEOUT = /^(?:(?:TestTimeoutError: Test|HookTimeoutError: Hook) timed out in \d+(?:\.\d+)?ms|Error: The (?:setup|teardown) phase of "aroundEach" hook timed out after \d+(?:\.\d+)?ms\.(?:\n|$))/;
 
 /** The whole message that Vitest gives a file whose hook exceeded its time limit: it has no class, so nothing may stand around it. */
-const FILE_TIMEOUT = /^Hook timed out in \d+ms[^\n]*\.\nIf this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout"\.$/;
+const FILE_TIMEOUT = /^(?:Hook timed out in \d+(?:\.\d+)?ms[^\n]*\.\nIf this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout"|The (?:setup|teardown) phase of "aroundAll" hook timed out after \d+(?:\.\d+)?ms)\.$/;
 
 /** Whether a file's own message says that it ran out of time (REQ-086/S-3). Pure. */
 export function fileRanOutOfTime(result: Pick<TestFileResult, "loadError" | "fileError" | "fileTimeout">): boolean {
@@ -183,7 +184,7 @@ export function checkRed(check: RedCheck): Problem[] {
   return problems;
 }
 
-/** The rules that judge types: the message of another rule can quote the texts below. */
+/** The rules that judge types: the message of another rule can quote the texts below. A project that gives the plugin another name gets these messages as problems. */
 const TYPE_RULES = "@typescript-eslint/";
 
 /** One linter message, its file relative to the worktree. */
