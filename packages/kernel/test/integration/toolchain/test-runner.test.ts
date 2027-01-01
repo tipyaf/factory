@@ -147,10 +147,13 @@ describe("REQ-020/S-1 check-tests reads the test files with a parser", () => {
       const accepted = await run("node", ["scripts/check-tests.ts"], dir);
       expect(accepted.code, accepted.stderr).toBe(0);
       await write(dir, "packages/kernel/test/unit/open.test.ts", `const a = 1;\n\n${open}`);
+      // The parser takes each of these for the end of a line; the other lines that check-tests says do not.
+      await write(dir, "packages/kernel/test/unit/breaks.test.ts", `const a = "\u2028\u2029"; /* \r */\r\n${open}`);
       await write(dir, "packages/kernel/test/unit/skipped.test.ts", 'it.skip("later", () => {});\n');
       const result = await run("node", ["scripts/check-tests.ts"], dir);
       expect(result.code).toBe(1);
-      expect(result.stderr.trimEnd().split("\n").map((line) => line.replace(/(open\.test\.ts:\d+: ).+/, "$1…")).sort()).toEqual([
+      expect(result.stderr.trimEnd().split("\n").map((line) => line.replace(/((?:open|breaks)\.test\.ts:\d+: ).+/, "$1…")).sort()).toEqual([
+        "cannot be parsed, so its tests cannot be checked: packages/kernel/test/unit/breaks.test.ts:2: …",
         "cannot be parsed, so its tests cannot be checked: packages/kernel/test/unit/open.test.ts:3: …",
         "focused or skipped test: packages/kernel/test/unit/skipped.test.ts:1",
       ]);

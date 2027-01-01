@@ -3,7 +3,8 @@
 minimumLimaVersion: "2.0.0"
 vmType: vz
 cpus: 6
-memory: "8GiB"
+# Room for two container runs of 4608 MB (the defaults of `runner.max_containers` and `runner.memory_mb`) and the system itself.
+memory: "10GiB"
 disk: "30GiB"
 images:
   # Dated release directory + SHA-256 (from the official SHA256SUMS of that release); never the rolling "release" path.
