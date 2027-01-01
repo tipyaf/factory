@@ -46,7 +46,8 @@ Decided by the user in chat on 2026-12-22: move the models to version 5.6. Only 
 | Designer | Claude Opus 5.6 | medium |
 
 - List prices equal the 5.5 ones (`.factory/pricing/2026-12.yaml`, page read 2026-12-22).
-- The pinned Claude Code (2.1.307) does not know the 5.6 names. Effort, thinking and cache control are the same as for 5.5, but it sends `max_tokens` 32 000 instead of 128 000 and assumes a 200 000 token window instead of 1 000 000. Both limits are accepted until the pin moves (another lot): on 1 019 recorded 5.5 runs, 5 had a context peak over 167 000 tokens and the largest visible message was about 10 000 tokens.
+- Until 2027-01-01 the pinned Claude Code was 2.1.307, which does not know the 5.6 names. Effort, thinking and cache control are the same as for 5.5, but it sends `max_tokens` 32 000 instead of 128 000 and assumes a 200 000 token window instead of 1 000 000. Both limits are accepted until the pin moves (another lot, see the next line): on 1 019 recorded 5.5 runs, 5 had a context peak over 167 000 tokens and the largest visible message was about 10 000 tokens.
+- Since 2027-01-01 (lot 3.32) the pin is 2.1.358, which knows them. Measured with the kernel's own call against a local server: `max_tokens` 128 000 and a window of 1 000 000 tokens for `claude-opus-5-6`, the same effort, thinking and context management as before.
 
 ## Amendment 2026-12-22 — latest model of a family (REQ-052)
 The factory asks for `<family>@latest` (`opus@latest`, `sonnet@latest`) instead of a version. Efforts, cache TTL and tiers stay. The tables above are history.

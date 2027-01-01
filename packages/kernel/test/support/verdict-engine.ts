@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { PINNED_CLAUDE_VERSION } from "./claude-pin.ts";
 import { jsonLines, SUCCESS_OUTPUT } from "./story-repo.ts";
 
 /** REQ-083/S-1: the engine of verifications that run at once in one checkout. */
@@ -52,7 +53,7 @@ export interface VerdictEngine {
 export async function verdictEngine(dir: string, runs: readonly EngineRun[]): Promise<VerdictEngine> {
   const folder = join(dir, "marks");
   await mkdir(folder, { recursive: true });
-  const config: EngineConfig = { version: "2.1.307", folder, log: join(dir, "calls.jsonl"), output: SUCCESS_OUTPUT, runs };
+  const config: EngineConfig = { version: PINNED_CLAUDE_VERSION, folder, log: join(dir, "calls.jsonl"), output: SUCCESS_OUTPUT, runs };
   await writeFile(join(dir, "config.json"), JSON.stringify(config));
   const bin = join(dir, "claude");
   const script = fileURLToPath(new URL("verdict-engine-program.ts", import.meta.url));

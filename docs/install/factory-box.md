@@ -45,7 +45,7 @@ Commands once installed:
 - Two downloads, which you approve before they happen:
   - **Lima** (open-source VM manager, `brew install lima`, version 2.3.1 when tested, a few tens of MB).
   - **Ubuntu 24.04 cloud image** (arm64, about 577 MB, from `cloud-images.ubuntu.com`). Lima checks its SHA-256 against the value pinned in `box/lima/factory.yaml`, taken from Ubuntu's official `SHA256SUMS`.
-- Inside the box the recipe downloads the toolchain with pinned versions and SHA-256 checks: Node, pnpm, gitleaks, Claude Code (about 290 MB), plus Ubuntu packages (git, gh, podman, bubblewrap, socat, nftables, ...).
+- Inside the box the recipe downloads the toolchain with pinned versions and SHA-256 checks: Node, pnpm, gitleaks, Claude Code (about 350 MB), plus Ubuntu packages (git, gh, podman, bubblewrap, socat, nftables, ...).
 
 The box never needs a password of yours. You sign in to Claude yourself inside the box.
 
@@ -290,7 +290,7 @@ The rest of this page applies as it is: the firewall canary, the sign-in, the da
 
 Two things differ from a Mac, and `box-up.sh` sets both: the machine is QEMU instead of `vz`, and Lima's own name server is off. QEMU then answers the box's DNS at the same address, `192.168.5.3`, and asks the name server of your computer, so the firewall of the box has the same rules on both.
 
-If `box-up.sh` ends with `its recipe did not finish`, `recipe started` of `box/host/box-status.sh` is the last version that started. While the box runs, `fx box up` and `fx box upgrade` refuse to put an older one on it (`BOX_AHEAD`): correct the cause, then run the same version or a newer one. Two ways past this refusal stay open: a checkout at recipe 7 or older does not know `recipe started`, and `box/host/box-up.sh` run directly compares nothing. On Linux, `box-up.sh` prints the last lines of `~/.lima/factory/serial.log`, where the whole output of the recipe is.
+If `box-up.sh` ends with `its recipe did not finish`, `recipe started` of `box/host/box-status.sh` is the last version that started. While the box runs, `fx box up` and `fx box upgrade` refuse to put an older one on it (`BOX_AHEAD`): correct the cause, then run the same version or a newer one. Three ways past this refusal stay open: `fx box up` of an older checkout on a stopped box, whose status cannot be read; a checkout at recipe 7 or older, which does not know `recipe started`; and `box/host/box-up.sh` run directly, which compares nothing. If the status says `BOX_STATUS_UNREADABLE` because the line `recipe started` holds no number, run `fx box up` from an up-to-date checkout: the recipe writes the record again. On Linux, `box-up.sh` prints the last lines of `~/.lima/factory/serial.log`, where the whole output of the recipe is.
 
 If it says that `limactl start` stopped waiting after 10 minutes, the computer or its connection is slow and the recipe may still be running: wait, then run `box/host/box-status.sh`. The box is ready when it shows the recipe version of `box/versions.env`.
 

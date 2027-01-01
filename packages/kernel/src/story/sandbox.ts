@@ -63,14 +63,16 @@ function deniedTempFolders(platform: string, uid: number | undefined): string[] 
 }
 
 /**
- * The `sandbox` block of an agent run's settings. Every key is written out, even those whose default is already the
- * strict value, so that a new engine version that changes a default cannot weaken the policy. Pure.
+ * The `sandbox` block of an agent run's settings. Every key of the policy is written out, even those whose default is already
+ * the strict value, so that a new engine version that changes a default cannot weaken it. The engine's other keys
+ * keep its defaults: REQ-026/S-1 says what to read when the pin moves. Pure.
  */
 export function sandboxSettings(input: SandboxInput): Record<string, unknown> {
   return {
     enabled: true,
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
+    autoAllowBashIfSandboxed: false,
     excludedCommands: [],
     enableWeakerNestedSandbox: false,
     enableWeakerNetworkIsolation: false,
