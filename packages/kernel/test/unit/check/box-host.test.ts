@@ -1,12 +1,16 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { BOX_MARKER, boxMarkerValid, boxStatusProblems, parseBoxStatus, recipeVersion } from "../../../src/check/box-host.ts";
 import { inBox } from "../../../src/loop/box-host.ts";
+import { readRunnerSettings } from "../../../src/story/runner-settings.ts";
+import { repoRoot } from "../../support/temp-workspace.ts";
 
 const HEALTHY_TEXT = [
   "recipe version : 3",
+  "recipe started : 3",
   "firewall       : active",
   "node           : v24.11.1",
   "claude code    : 2.1.307 (Claude Code)",
@@ -20,6 +24,7 @@ const HEALTHY_TEXT = [
 
 const FAILING_PROBE_TEXT = [
   "recipe version : 3",
+  "recipe started : 3",
   "firewall       : active",
   "bwrap          : bubblewrap 0.12.0",
   "userns (bwrap) : bwrap: setting up uid map: Permission denied",
@@ -34,6 +39,7 @@ type Facts = Readonly<Record<string, string>>;
 function facts(box: string, change: Partial<Record<string, string>> = {}): Facts {
   return {
     "recipe version": box,
+    "recipe started": box,
     firewall: "active",
     bwrap: "bubblewrap 0.12.0",
     "userns (bwrap)": "ok",
@@ -47,9 +53,10 @@ function codes(problems: readonly { readonly code: string }[]): string[] {
 }
 
 describe("parseBoxStatus", () => {
-  it("REQ-051/S-1/AC-1 reads the five labels of a healthy box", () => {
+  it("REQ-051/S-1/AC-1 reads the six labels of a healthy box", () => {
     expect(parseBoxStatus(HEALTHY_TEXT)).toEqual({
       "recipe version": "3",
+      "recipe started": "3",
       firewall: "active",
       bwrap: "bubblewrap 0.12.0",
       "userns (bwrap)": "ok",
@@ -73,6 +80,17 @@ describe("boxStatusProblems", () => {
     expect(codes(boxStatusProblems(facts("none"), 4))).toEqual(["BOX_BEHIND"]);
     expect(codes(boxStatusProblems(facts("3"), 4))).toEqual(["BOX_BEHIND"]);
     expect(codes(boxStatusProblems(facts("10"), 4))).toEqual(["BOX_AHEAD"]);
+    // N-2: a newer recipe that started and failed leaves no record; the box is ahead all the same.
+    const startedCases: [string, string, string[]][] = [
+      ["none", "8", ["BOX_AHEAD"]],
+      ["6", "8", ["BOX_AHEAD"]],
+      ["none", "7", ["BOX_BEHIND"]],
+      ["7", "none", []],
+      ["7", "", ["BOX_STATUS_UNREADABLE"]],
+    ];
+    for (const [box, started, expected] of startedCases) {
+      expect({ box, started, codes: codes(boxStatusProblems(facts(box, { "recipe started": started }), 7)) }).toEqual({ box, started, codes: expected });
+    }
   });
 
   it("REQ-051/S-1/AC-2 gives every problem in order, and an empty bwrap value is too old", () => {
@@ -124,5 +142,17 @@ describe("inBox", () => {
     await chmod(owned, 0o644);
     expect(await inBox(join(dir, "missing"))).toBe(false);
     expect(await inBox(owned)).toBe(false);
+  });
+});
+
+describe("the memory of the box template", () => {
+  // Linux keeps a part of the machine's memory for itself: a box of 10240 MiB shows 9923 MiB to programs (measured 2027-01-01).
+  const KEPT_BY_LINUX_MIB = 320;
+
+  it("A2-O-14 holds the default number of container runs at their default memory", async () => {
+    const template = parse(await readFile(join(repoRoot, "box/lima/factory.yaml"), "utf8")) as { memory: string };
+    const gib = Number(/^(\d+)GiB$/.exec(template.memory)?.[1]);
+    const { container } = readRunnerSettings("").settings;
+    expect(gib * 1024 - KEPT_BY_LINUX_MIB).toBeGreaterThanOrEqual((container.maxRuns * container.memoryBytes) / 1_048_576);
   });
 });

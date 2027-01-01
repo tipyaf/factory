@@ -105,10 +105,10 @@ describe("REQ-051 box recipe 4 (person-written host test)", () => {
     expect(install).toContain(`CONF="${conf}"`);
     const recipe = join(work, "recipe.sh");
     await writeFile(recipe, install);
-    // The line of `box-status.sh` that prints the version, reading the temporary record.
-    const line = (await read("host/box-status.sh")).split("\n").find((text) => text.startsWith('echo "recipe version')) ?? "";
-    const statusLine = line.replace("/var/lib/factory-box", state);
-    expect(statusLine).toContain(state);
+    // The two lines of `box-status.sh` that print the versions, reading the temporary records.
+    const lines = (await read("host/box-status.sh")).split("\n").filter((text) => text.startsWith('echo "recipe '));
+    expect(lines).toHaveLength(2);
+    const statusLines = lines.map((line) => line.replace("/var/lib/factory-box", state)).join("\n");
     await writeFile(join(state, "recipe-version"), "4\n");
 
     const provisions: (number | null)[] = [];
@@ -119,8 +119,9 @@ describe("REQ-051 box recipe 4 (person-written host test)", () => {
         // As on a real box: `limactl start` exits 0 although the provision failed.
         return Promise.resolve({ code: 0, stdout: "", stderr: "" });
       }
-      const printed = spawnSync("bash", ["-c", statusLine], { encoding: "utf8" }).stdout.trim();
-      return Promise.resolve({ code: 0, stdout: statusAt(printed.slice(printed.indexOf(":") + 1).trim()), stderr: "" });
+      const printed = spawnSync("bash", ["-c", statusLines], { encoding: "utf8" }).stdout;
+      // The first line of a label wins: the real ones stand before those of the healthy text.
+      return Promise.resolve({ code: 0, stdout: `${printed}${statusAt("4")}`, stderr: "" });
     };
     const { deps } = fakeBoxDeps(await boxDirAt(4), { change: { run } });
     for (let round = 0; round < 2; round += 1) {
@@ -128,6 +129,14 @@ describe("REQ-051 box recipe 4 (person-written host test)", () => {
       expect({ round, exit: ran.exit, codes: boxCodesIn(ran) }).toEqual({ round, exit: 1, codes: ["BOX_BEHIND"] });
       // The last complete version is kept beside it, for the steps that compare with the previous one.
       expect(await readFile(join(state, "recipe-version.previous"), "utf8")).toBe("4\n");
+    }
+    expect(provisions).toEqual([1, 1]);
+
+    // N-2: recipe 4 has begun to change the box, so a checkout at 3 puts nothing on it, although no version is recorded.
+    const older = fakeBoxDeps(await boxDirAt(3), { change: { run } });
+    for (const command of ["up", "upgrade"]) {
+      const ran = await runBox(older.deps, [command]);
+      expect({ command, exit: ran.exit, codes: boxCodesIn(ran) }).toEqual({ command, exit: 1, codes: ["BOX_AHEAD"] });
     }
     expect(provisions).toEqual([1, 1]);
   });
