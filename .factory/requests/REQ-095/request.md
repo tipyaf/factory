@@ -36,9 +36,9 @@ Some tests of the factory work only on a Mac. Today a person writes the name of 
 ## Notes
 **Items this request cites**: SEC-011, SEC-023, SEC-061, SEC-069, SEC-115, SEC-116, SEC-150.
 
-- SEC-011: a refused landing now writes the titles of failed tests in a record. A title or a message in which the secret scan finds a secret is not shown, and the output of a command is never quoted (S-4 AC-3).
+- SEC-011: a refused landing now writes the titles of failed tests in a record. A path, a title or a message in which the secret scan finds a secret is not shown, also in a real landing, and the output of a command is never quoted (S-4 AC-3 and AC-4).
 - SEC-023: no SQL is added.
-- SEC-061: the request adds two inputs, both written in the repository. The signs in `.factory/check-scope.yaml`: a value of the wrong form is refused, and every check then runs (S-1 AC-3). The line in a test file: a wrong one is refused by name (S-1 AC-2). The titles of the tests, which S-4 puts in a message, are cleaned and cut (S-4 AC-1).
+- SEC-061: the request adds two inputs, both written in the repository. The signs in `.factory/check-scope.yaml`: a value of the wrong form is refused, and every check then runs (S-1 AC-3). The line in a test file: a wrong one is refused by name (S-1 AC-2). The titles of the tests, which S-4 puts in a message, are cleaned and cut (S-4 AC-1 and AC-3).
 - SEC-069: no file upload is added.
 - SEC-115 (review item): S-2 and S-3 change only comments in `.github/workflows/ci.yml` and `.github/workflows/macos.yml`, those that speak of the list and of the workflow a test belongs to. The steps, `permissions`, `persist-credentials` and `timeout-minutes` stay as they are, and the linter of the workflows runs on this change.
 - SEC-116 (review item): no secret, no model key and no command is added to a workflow, so CI still runs no agent.
