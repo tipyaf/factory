@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { discardLeftovers, keepAndDiscard, takeBackCommit } from "../../../src/loop/discard.ts";
 import { restoreOutOfScope, takeSnapshot } from "../../../src/loop/scope.ts";
 import type { StoryContext } from "../../../src/loop/story-context.ts";
+import { commitAll } from "../../../src/loop/worktree.ts";
 import { asideFolder, keptFolder, type CopyTime } from "../../../src/story/steps.ts";
 import { latin1File } from "../../support/hiding-filter.ts";
 import { LINK_TARGET, put, textOf, withLinkRepo, type LinkRepo } from "../../support/link-repo.ts";
@@ -378,6 +379,79 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
       const [kept = "no copy"] = await copies(repo, "start");
       expect(output).toContain(`git show --stat ${kept}`);
       expect(await textOf(join(worktree, "docs/e\u0301.md"))).toBe("tracked\n");
+    });
+  });
+
+  it("a commit taken back leaves each tracked file with a decomposed name, and the next commit does not remove it", async () => {
+    await withLinkRepo(async (repo) => {
+      const { context, worktree } = repo;
+      const names = ["docs/e\u0301.md", "fe\u0301/one.md", "fe\u0301/two.md"];
+      await committedAsSpelled(repo, Object.fromEntries(names.map((path) => [path, `${path}\n`])));
+      // On macOS `git add -A` adds the composed name beside the decomposed one of HEAD: one file, two names of the index.
+      await put(worktree, "src/a.ts", "first\n");
+      await commitAll(worktree, "the first try");
+      await said(() => takeBackCommit(context, clock, ["src/a.ts"], "a reason"));
+      for (const path of names) expect(await textOf(join(worktree, path))).toBe(`${path}\n`);
+      await put(worktree, "src/a.ts", "second\n");
+      await commitAll(worktree, "the second try");
+      expect(await git(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=D", "HEAD~1", "HEAD"], worktree)).toBe("");
+    });
+  });
+
+  it("a discard puts a folder back that was renamed, with a link left in its place", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      await committed(repo, { "ee/a.md": "of HEAD\n", "ee/sub/b.md": "of HEAD\n" });
+      await rename(join(worktree, "ee"), join(worktree, "moved"));
+      await symlink("moved", join(worktree, "ee"));
+      expect((await keepAndDiscard(repo.context, clock(), "start"))?.paths).toEqual(expect.arrayContaining(["ee", "ee/a.md", "moved/a.md"]));
+      for (const path of ["ee/a.md", "ee/sub/b.md"]) expect(await textOf(join(worktree, path))).toBe("of HEAD\n");
+      expect(await git(["status", "--porcelain"], worktree)).toBe("");
+    });
+  });
+
+  it("a discard refuses when a tracked file is missing at its end, also one that nobody changed", async () => {
+    await withLinkRepo(async (repo) => {
+      const { root, worktree } = repo;
+      await committed(repo, { "docs/lost.txt": "of HEAD\n" });
+      // The filter deletes the file while git writes the other one, then does not give its text.
+      await writeFile(join(root, ".git/info/attributes"), "*.txt filter=broken\n");
+      await git(["config", "filter.broken.clean", "cat"], root);
+      await git(["config", "filter.broken.smudge", `case %f in *lost*) exit 1;; esac; rm -f '${join(worktree, "docs/lost.txt")}'; cat`], root);
+      await git(["config", "filter.broken.required", "true"], root);
+      await put(worktree, "docs/other.txt", "of HEAD\n");
+      await git(["add", "docs/other.txt"], worktree);
+      await git(["commit", "-q", "-m", "another file"], worktree);
+      await put(worktree, "docs/other.txt", "changed\n");
+      const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
+      expect(await textOf(join(worktree, "docs/lost.txt"))).toBeUndefined();
+      expect(output).toMatch(/WORKTREE_NOT_CLEAN.*docs\/lost\.txt/);
+    });
+  });
+
+  it("a discard removes a new file that stands in the empty folder of a submodule with a decomposed name", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      const module = "mode\u0301/sub";
+      await git(["-c", "core.precomposeunicode=false", "update-index", "--add", "--cacheinfo", `160000,${(await git(["rev-parse", "HEAD"], worktree)).trim()},${module}`], worktree);
+      await git(["commit", "-q", "-m", "a submodule"], worktree);
+      await put(worktree, `${module}/stray.txt`, "mine\n");
+      const discarded = await keepAndDiscard(repo.context, clock(), "start");
+      // Under an ASCII name, and where git does not compose the letters, git shows nothing of this folder.
+      if (discarded !== undefined) expect(await readdir(join(worktree, module))).toEqual([]);
+      expect(await keepAndDiscard(repo.context, clock(), "start")).toBeUndefined();
+    });
+  });
+
+  it("a discard has nothing to throw away when such a file with a second link has a neighbour whose name folds the same", async () => {
+    await withLinkRepo(async (repo) => {
+      const names = ["docs/kap\u0131e\u0301.md", "docs/kapie\u0301.md"] as const;
+      await committedAsSpelled(repo, { [names[0]]: "dotless\n", [names[1]]: "dotted\n" });
+      await link(join(repo.worktree, names[0]), join(repo.outside, "second"));
+      expect(await keepAndDiscard(repo.context, clock(), "start")).toBeUndefined();
+      await put(repo.worktree, "mine.txt", "mine\n");
+      expect((await keepAndDiscard(repo.context, clock(), "start"))?.paths).toEqual(["mine.txt"]);
+      expect((await stat(join(repo.worktree, names[0]))).nlink).toBe(2);
     });
   });
 

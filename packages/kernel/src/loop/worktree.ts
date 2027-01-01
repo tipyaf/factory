@@ -47,10 +47,12 @@ function sameFileIn(worktree: string): SameFile {
     // Through a link, a name that is gone leads to a file that has another place.
     for (const folder of foldersOf(other)) if (await isLink(folder)) return false;
     if (info.nlink === 1n) return true;
-    // Hard links: two names in one folder can be one file. They are one name when the folder has only one that folds so.
+    // Hard links: two names in one folder can be one file. They are one name when the folder has only one of that form.
     if ((await isOne(dirname(path), dirname(other))) === undefined) return false;
-    const name = foldedName(basename(path));
-    return (await readdir(join(worktree, dirname(path)))).filter((entry) => foldedName(entry) === name).length === 1;
+    // Names of one composed form are one name on every disk that takes two spellings for one: only then the case matters.
+    const form = path.normalize("NFC") === other.normalize("NFC") ? (entry: string): string => entry.normalize("NFC") : foldedName;
+    const name = form(basename(path));
+    return (await readdir(join(worktree, dirname(path)))).filter((entry) => form(entry) === name).length === 1;
   };
 }
 
@@ -60,7 +62,8 @@ export const trackedPaths = (worktree: string, env: Readonly<Record<string, stri
 /**
  * Those of `paths` that are a file of `tracked` under another spelling. On macOS git composes the letters of a name that it
  * reads from the disk: it shows a tracked file whose name has a decomposed letter as a new one. The disk decides: where the
- * two spellings are two files, neither is the other. So nothing may be lost for a name that is missing here.
+ * two spellings are two files, neither is the other. A tracked file can be missing here, so this alone may not decide that one
+ * is deleted.
  */
 export async function trackedOtherwise(worktree: string, paths: readonly string[], tracked: readonly string[]): Promise<Set<string>> {
   const names = new Set(tracked);

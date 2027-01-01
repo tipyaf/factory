@@ -209,44 +209,59 @@ export interface Discarded {
   readonly kept: string;
 }
 
+/** How many paths one command line takes: the longest names fit too. */
+const NAMED_AT_ONCE = 200;
+
 /**
- * Refuses a discard that git ended and that left one of `paths` all the same: it puts no file back that a sparse worktree
- * or a mark leaves out, nor removes what stands in its place. A file that shows as modified does not count: a rule for
- * line ends can show it so in a clean worktree.
+ * Writes the tracked files that are missing, and the empty folders of submodules; gives what git says of those it cannot
+ * write. The reset and the clean can delete a tracked file that nobody changed: one that the index names twice, or one seen
+ * through a link that is then removed. Git writes no file that is there, so what a person writes meanwhile stays. The files
+ * are named: with `--all`, one that git cannot write leaves all the others missing. A name that is no UTF-8 text cannot be
+ * given here: `refuseLeftovers` tells it.
  */
-async function refuseLeftovers(worktree: string, paths: readonly string[]): Promise<void> {
+async function writeMissing(worktree: string): Promise<string> {
+  const missing = await listed(["ls-files", "--deleted", "-z"], worktree);
+  const failures: string[] = [];
+  for (let start = 0; start < missing.length; start += NAMED_AT_ONCE) {
+    // On macOS git composes the letters of the names of a command line too.
+    const written = await git(["-c", "core.precomposeunicode=false", "checkout-index", "--quiet", "--index", "--", ...missing.slice(start, start + NAMED_AT_ONCE)], worktree);
+    if (written.code !== 0) failures.push(gitFailure(written));
+  }
+  return failures.join("\n");
+}
+
+/**
+ * Holds the rule of a discard: at its end no tracked file is missing, whatever its name and whoever removed it, and nothing
+ * of `paths` is left. Git puts no file back that a sparse worktree or a mark leaves out, nor removes what stands in its
+ * place. A file that shows as modified does not count: a rule for line ends can show it so in a clean worktree.
+ */
+async function refuseLeftovers(worktree: string, paths: readonly string[], unwritten: string): Promise<void> {
   const thrownAway = new Set(paths);
   const entries = await listed(["status", "--porcelain=v1", "-uall", "--no-renames", "-z"], worktree);
-  const shown = entries.filter((entry) => entry[1] !== "M" && thrownAway.has(entry.slice(3))).map((entry) => entry.slice(3));
+  const shown = entries.filter((entry) => entry[1] === "D" || (entry[1] !== "M" && thrownAway.has(entry.slice(3)))).map((entry) => entry.slice(3));
   const spelled = await trackedOtherwise(worktree, shown, await trackedPaths(worktree));
   const left = shown.filter((path) => !spelled.has(path));
-  if (left.length > 0) throw new Error(`WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${left.join(", ")}`);
+  if (left.length > 0) throw new Error(`WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${left.join(", ")}${unwritten === "" ? "" : `; git says: ${unwritten}`}`);
 }
 
 /**
  * Deletes the new files of the worktree. To git, a tracked file that the disk spells in another way (`trackedOtherwise`) is a
- * new one: the clean reads an index that has this spelling too, so it never deletes one. It starts as a copy of the index of
- * the worktree, whose marks say which ignore files count although a sparse worktree leaves them out.
+ * new one: the clean reads an index that has this spelling too, so that what a person writes in such a file meanwhile stays.
+ * It starts as a copy of the index of the worktree, whose marks say which ignore files count although a sparse worktree leaves
+ * them out. `writeMissing` then makes the empty folders of submodules again.
  */
 async function cleanNew(worktree: string): Promise<void> {
   const clean = ["clean", "-fd", "--quiet"];
   const shown = await listedBytes(["ls-files", "--others", "--exclude-standard", "-z"], worktree);
   const spelled = await trackedOtherwise(worktree, shown.map(asText), await trackedPaths(worktree));
-  // The folder of a submodule is empty: git lists no file in it, and deletes it all the same.
-  const modules = (await listed(["ls-files", "--stage", "-z"], worktree)).filter((entry) => entry.startsWith("160000 ")).map((entry) => entry.slice(entry.indexOf("\t") + 1));
-  const folders = await trackedOtherwise(worktree, modules.map((path) => path.normalize("NFC")), modules);
-  if (spelled.size + folders.size === 0) {
+  if (spelled.size === 0) {
     await gitOk(clean, worktree);
     return;
   }
   await withOwnIndex(worktree, async ({ file, env, onPaths }) => {
     await copyFile(await gitOk(["rev-parse", "--path-format=absolute", "--git-path", "index"], worktree), file);
-    if (spelled.size > 0) {
-      const named = await onPaths(["add", "--intent-to-add", "--force", "--sparse"], [...spelled].map(asBytes));
-      if (named.code !== 0) throw new Error(gitFailure(named));
-    }
-    const head = await gitOk(["rev-parse", "HEAD"], worktree);
-    for (const folder of folders) await gitOk(["update-index", "--add", "--cacheinfo", `160000,${head},${folder}`], worktree, env);
+    const named = await onPaths(["add", "--intent-to-add", "--force", "--sparse"], [...spelled].map(asBytes));
+    if (named.code !== 0) throw new Error(gitFailure(named));
     await gitOk(clean, worktree, env);
   });
 }
@@ -275,13 +290,20 @@ export async function keepAndDiscard(context: StoryContext, at: string, time: Co
   return withCopy(() => kept, async () => {
     await setAside(context, copy);
     await gitOk(["reset", "--hard", "--quiet"], worktree);
-    // The ignore files are those of `HEAD` again: what a changed one hid is copied before the clean deletes it.
-    const late = await addShownFiles(context, copy);
-    await setAside(context, late);
-    await cleanNew(worktree);
+    let late: Copy;
+    let unwritten: string;
+    try {
+      // The ignore files are those of `HEAD` again: what a changed one hid is copied before the clean deletes it.
+      late = await addShownFiles(context, copy);
+      await setAside(context, late);
+      await cleanNew(worktree);
+    } finally {
+      // Also when one of these fails: the next commit would take a missing file for a removed one.
+      unwritten = await writeMissing(worktree);
+    }
     const added = await listed(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", kept], worktree);
     const paths = [...new Set([...changed, ...added, ...[...copy.untaken, ...late.untaken].map(asText)])].sort();
-    if (!removed) await refuseLeftovers(worktree, paths);
+    if (!removed) await refuseLeftovers(worktree, paths, unwritten);
     await dropOldCopies(context, kept, time);
     return { paths, kept };
   });
