@@ -137,3 +137,46 @@ describe("REQ-020/S-1 check-tests ignores string literals", () => {
     }, OMIT);
   });
 });
+
+describe("REQ-020/S-1 check-tests reads the test files with a parser", () => {
+  it("refuses a file that does not parse, names it and still checks the other files", async () => {
+    await withTempWorkspace(async (dir) => {
+      const open = "const s = 'open\n";
+      await write(dir, "packages/kernel/test/unit/fixtures/open.ts", open);
+      await write(dir, "packages/kernel/test/unit/open.md", open);
+      const accepted = await run("node", ["scripts/check-tests.ts"], dir);
+      expect(accepted.code, accepted.stderr).toBe(0);
+      await write(dir, "packages/kernel/test/unit/open.test.ts", `const a = 1;\n\n${open}`);
+      await write(dir, "packages/kernel/test/unit/skipped.test.ts", 'it.skip("later", () => {});\n');
+      const result = await run("node", ["scripts/check-tests.ts"], dir);
+      expect(result.code).toBe(1);
+      expect(result.stderr.trimEnd().split("\n").map((line) => line.replace(/(open\.test\.ts:\d+: ).+/, "$1…")).sort()).toEqual([
+        "cannot be parsed, so its tests cannot be checked: packages/kernel/test/unit/open.test.ts:3: …",
+        "focused or skipped test: packages/kernel/test/unit/skipped.test.ts:1",
+      ]);
+    }, OMIT);
+  });
+
+  it("reads the letter case of an extension as it reads the small letters", async () => {
+    await withTempWorkspace(async (dir) => {
+      await write(dir, "packages/kernel/test/unit/divided.test.TS", 'half = 1. / 2; it.only("a", run); // end\n');
+      await write(dir, "packages/kernel/src/x.test.TS", passingTest("misplaced"));
+      const result = await run("node", ["scripts/check-tests.ts"], dir);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("focused or skipped test: packages/kernel/test/unit/divided.test.TS:1\n");
+      expect(result.stderr).toContain("tests must live under test/: packages/kernel/src/x.test.TS\n");
+    }, OMIT);
+  });
+
+  it("reports what follows a division on its line, for each of the three rules", async () => {
+    await withTempWorkspace(async (dir) => {
+      const lines = ['it.only("a", run);', 'it("b", (context) => context.skip());', 'it("c", run, 500);'];
+      await write(dir, "packages/kernel/test/unit/divided.test.ts", lines.map((line) => `half = 1. / 2; ${line} // end\n`).join(""));
+      const result = await run("node", ["scripts/check-tests.ts"], dir);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("focused or skipped test: packages/kernel/test/unit/divided.test.ts:1\n");
+      expect(result.stderr).toContain("focused or skipped test: packages/kernel/test/unit/divided.test.ts:2\n");
+      expect(result.stderr).toContain("time limit on a test or a hook: packages/kernel/test/unit/divided.test.ts:3:");
+    }, OMIT);
+  });
+});
