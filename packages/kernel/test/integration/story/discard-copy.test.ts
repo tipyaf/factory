@@ -398,34 +398,58 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
     });
   });
 
-  it("a discard puts a folder back that was renamed, with a link left in its place", async () => {
+  it.each(["shows", "ignores"])("a discard puts a folder back that was renamed, with a link left in its place that git %s", async (way) => {
     await withLinkRepo(async (repo) => {
-      const { worktree } = repo;
+      const { root, worktree } = repo;
+      if (way === "ignores") await writeFile(join(root, ".git/info/exclude"), "ee\n");
       await committed(repo, { "ee/a.md": "of HEAD\n", "ee/sub/b.md": "of HEAD\n" });
       await rename(join(worktree, "ee"), join(worktree, "moved"));
       await symlink("moved", join(worktree, "ee"));
-      expect((await keepAndDiscard(repo.context, clock(), "start"))?.paths).toEqual(expect.arrayContaining(["ee", "ee/a.md", "moved/a.md"]));
+      const discarded = await keepAndDiscard(repo.context, clock(), "start");
+      expect(discarded?.paths).toEqual(expect.arrayContaining(["ee", "ee/a.md", "moved/a.md"]));
+      expect(await inCopy(repo, discarded?.kept, "ee")).toBe("moved");
       for (const path of ["ee/a.md", "ee/sub/b.md"]) expect(await textOf(join(worktree, path))).toBe("of HEAD\n");
       expect(await git(["status", "--porcelain"], worktree)).toBe("");
     });
   });
 
-  it("a discard refuses when a tracked file is missing at its end, also one that nobody changed", async () => {
+  it("a discard that cannot remove a new file writes the tracked files back that its reset deleted", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      await committedAsSpelled(repo, { "docs/e\u0301.md": "tracked\n" });
+      await put(worktree, "src/a.ts", "changed\n");
+      await git(["add", "-A"], worktree);
+      await put(worktree, "z/mine.txt", "mine\n");
+      await chmod(join(worktree, "z"), 0o555);
+      const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
+      await chmod(join(worktree, "z"), 0o755);
+      expect(output).toContain("z/mine.txt");
+      expect(await textOf(join(worktree, "docs/e\u0301.md"))).toBe("tracked\n");
+    });
+  });
+
+  it.each(["", "a mark hides it", "the clean fails"])("a discard refuses when a tracked file that nobody changed is missing at its end, and writes the others back %s", async (also) => {
     await withLinkRepo(async (repo) => {
       const { root, worktree } = repo;
-      await committed(repo, { "docs/lost.txt": "of HEAD\n" });
-      // The filter deletes the file while git writes the other one, then does not give its text.
+      await committed(repo, { "docs/lost.txt": "of HEAD\n", "docs/next.md": "of HEAD\n" });
+      // The filter deletes two files while git writes another one, then does not give the text of the first.
       await writeFile(join(root, ".git/info/attributes"), "*.txt filter=broken\n");
       await git(["config", "filter.broken.clean", "cat"], root);
-      await git(["config", "filter.broken.smudge", `case %f in *lost*) exit 1;; esac; rm -f '${join(worktree, "docs/lost.txt")}'; cat`], root);
+      await git(["config", "filter.broken.smudge", `case %f in *lost*) exit 1;; esac; rm -f '${join(worktree, "docs/lost.txt")}' '${join(worktree, "docs/next.md")}'; cat`], root);
       await git(["config", "filter.broken.required", "true"], root);
       await put(worktree, "docs/other.txt", "of HEAD\n");
       await git(["add", "docs/other.txt"], worktree);
       await git(["commit", "-q", "-m", "another file"], worktree);
       await put(worktree, "docs/other.txt", "changed\n");
+      if (also === "a mark hides it") await git(["update-index", "--assume-unchanged", "docs/lost.txt"], worktree);
+      await put(worktree, "z/mine.txt", "mine\n");
+      if (also === "the clean fails") await chmod(join(worktree, "z"), 0o555);
       const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
+      await chmod(join(worktree, "z"), 0o755).catch(() => undefined);
       expect(await textOf(join(worktree, "docs/lost.txt"))).toBeUndefined();
-      expect(output).toMatch(/WORKTREE_NOT_CLEAN.*docs\/lost\.txt/);
+      expect(await textOf(join(worktree, "docs/next.md"))).toBe("of HEAD\n");
+      expect(output).toMatch(/WORKTREE_NOT_CLEAN: .* run the command again: docs\/lost\.txt; git says: /);
+      if (also === "the clean fails") expect(output).toContain("z/mine.txt");
     });
   });
 

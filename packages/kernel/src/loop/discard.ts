@@ -212,22 +212,39 @@ export interface Discarded {
 /** How many paths one command line takes: the longest names fit too. */
 const NAMED_AT_ONCE = 200;
 
+/** The tracked files that are missing and that git cannot write, each with what git says of it. */
+type Unwritten = ReadonlyMap<string, string>;
+
 /**
- * Writes the tracked files that are missing, and the empty folders of submodules; gives what git says of those it cannot
- * write. The reset and the clean can delete a tracked file that nobody changed: one that the index names twice, or one seen
- * through a link that is then removed. Git writes no file that is there, so what a person writes meanwhile stays. The files
- * are named: with `--all`, one that git cannot write leaves all the others missing. A name that is no UTF-8 text cannot be
- * given here: `refuseLeftovers` tells it.
+ * Writes the tracked files that are missing, and the empty folders of submodules. The reset and the clean can delete a
+ * tracked file that nobody changed: one that the index names twice, or one seen through a link whose target is then removed.
+ * Only the names just found missing are given to git, which also replaces a link or a file that stands in place of one of
+ * their folders: the copy has it. A name that is no UTF-8 text cannot be given here, so it counts as not written.
  */
-async function writeMissing(worktree: string): Promise<string> {
-  const missing = await listed(["ls-files", "--deleted", "-z"], worktree);
-  const failures: string[] = [];
-  for (let start = 0; start < missing.length; start += NAMED_AT_ONCE) {
+async function writeMissing(worktree: string): Promise<Unwritten> {
+  const unwritten = new Map<string, string>();
+  const write = async (paths: readonly string[]): Promise<void> => {
     // On macOS git composes the letters of the names of a command line too.
-    const written = await git(["-c", "core.precomposeunicode=false", "checkout-index", "--quiet", "--index", "--", ...missing.slice(start, start + NAMED_AT_ONCE)], worktree);
-    if (written.code !== 0) failures.push(gitFailure(written));
-  }
-  return failures.join("\n");
+    const written = await git(["-c", "core.precomposeunicode=false", "checkout-index", "--quiet", "--index", "--force", "--", ...paths], worktree);
+    if (written.code === 0) return;
+    if (paths.length === 1) {
+      unwritten.set(paths[0] ?? "", gitFailure(written));
+      return;
+    }
+    // One file that git cannot write can stop it before the others: halves find it.
+    const half = Math.ceil(paths.length / 2);
+    await write(paths.slice(0, half));
+    await write(paths.slice(half));
+  };
+  const missing = await listed(["ls-files", "--deleted", "-z"], worktree);
+  for (let start = 0; start < missing.length; start += NAMED_AT_ONCE) await write(missing.slice(start, start + NAMED_AT_ONCE));
+  return unwritten;
+}
+
+/** The refusal of a discard that leaves `paths`. */
+function notClean(worktree: string, paths: readonly string[], unwritten: Unwritten): string {
+  const reasons = [...new Set(unwritten.values())].join("\n");
+  return `WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${paths.join(", ")}${reasons === "" ? "" : `; git says: ${reasons}`}`;
 }
 
 /**
@@ -235,13 +252,14 @@ async function writeMissing(worktree: string): Promise<string> {
  * of `paths` is left. Git puts no file back that a sparse worktree or a mark leaves out, nor removes what stands in its
  * place. A file that shows as modified does not count: a rule for line ends can show it so in a clean worktree.
  */
-async function refuseLeftovers(worktree: string, paths: readonly string[], unwritten: string): Promise<void> {
+async function refuseLeftovers(worktree: string, paths: readonly string[], unwritten: Unwritten): Promise<void> {
   const thrownAway = new Set(paths);
   const entries = await listed(["status", "--porcelain=v1", "-uall", "--no-renames", "-z"], worktree);
   const shown = entries.filter((entry) => entry[1] === "D" || (entry[1] !== "M" && thrownAway.has(entry.slice(3)))).map((entry) => entry.slice(3));
   const spelled = await trackedOtherwise(worktree, shown, await trackedPaths(worktree));
-  const left = shown.filter((path) => !spelled.has(path));
-  if (left.length > 0) throw new Error(`WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${left.join(", ")}${unwritten === "" ? "" : `; git says: ${unwritten}`}`);
+  // Those git cannot write too: a mark can hide from the status that they are missing.
+  const left = [...new Set([...shown.filter((path) => !spelled.has(path)), ...unwritten.keys()])];
+  if (left.length > 0) throw new Error(notClean(worktree, left, unwritten));
 }
 
 /**
@@ -291,16 +309,18 @@ export async function keepAndDiscard(context: StoryContext, at: string, time: Co
     await setAside(context, copy);
     await gitOk(["reset", "--hard", "--quiet"], worktree);
     let late: Copy;
-    let unwritten: string;
     try {
       // The ignore files are those of `HEAD` again: what a changed one hid is copied before the clean deletes it.
       late = await addShownFiles(context, copy);
       await setAside(context, late);
       await cleanNew(worktree);
-    } finally {
-      // Also when one of these fails: the next commit would take a missing file for a removed one.
-      unwritten = await writeMissing(worktree);
+    } catch (error) {
+      // Here too: the next commit would take a missing file for a removed one.
+      const unwritten = await writeMissing(worktree);
+      if (unwritten.size === 0) throw error;
+      throw new Error(`${reasonOf(error)}; ${notClean(worktree, [...unwritten.keys()], unwritten)}`, { cause: error });
     }
+    const unwritten = await writeMissing(worktree);
     const added = await listed(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", kept], worktree);
     const paths = [...new Set([...changed, ...added, ...[...copy.untaken, ...late.untaken].map(asText)])].sort();
     if (!removed) await refuseLeftovers(worktree, paths, unwritten);
