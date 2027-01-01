@@ -2,59 +2,61 @@
 format: 1
 id: REQ-098
 type: improvement
-title: "The tests of a code pull request opened by hand run in the sandbox"
+title: "The test files a code pull request adds or changes run in the sandbox"
 wave: W3
 components: [kernel]
 rules: [CODE-002, CODE-004, TST-001, TST-004, TST-005]
 ---
 ## Need
-The tests of a code pull request opened by hand also run in the sandbox, and the merge is refused without that result (user, 2027-01-01: answer "A" to this question, asked in French; they were told that each such merge then takes more time, not measured). This is all they said on it: the command, its place, the reuse of a result and the limits below are our reading.
+The tests of a code pull request opened by hand also run in the sandbox, and the merge is refused without that result (user, 2027-01-01: answer "A" to this question, asked in French). Then they were told the measure: one run of every test takes 23 minutes (measures.md). For this reason they chose the same day that, for a code pull request made by hand, **only the test files that the pull request adds or changes** run in the sandbox. This is all they said on it: the command, its place and the limits below are our reading.
 
-Today the command sandbox runs the tests of the factory's own work only (the story loop and `fx request check`). Of a code pull request, `scripts/merge.ts` asks a macOS proof and `fx check sast`; `pnpm test:macos` runs without the sandbox. So the tests of a pull request opened by hand never run in the sandbox before its merge, and a test that passes only outside it reaches `main`, where the next request check fails on it.
+Today the command sandbox runs the tests of the factory's own work only (the story loop and `fx request check`). Of a code pull request, `scripts/merge.ts` asks a macOS proof and `fx check sast`; `pnpm test:macos` runs without the sandbox. So a new or changed test of a pull request opened by hand can pass only outside the sandbox and reach `main`, where the next request check fails on it.
 
 ## Scope
-- One command runs every unit and integration test of a commit in the command sandbox and keeps the result
-- The merge refuses a code pull request without a passing result for its head
-- `fx request check` keeps the same result, so a request pull request whose code did not change after its check needs no second run (on the last 13 with a passing check: 6 at most)
+- One command runs the unit and integration test files that a commit adds or changes against `main`, in the command sandbox, and keeps the result
+- The merge refuses a code pull request that adds or changes a test file without a passing result for its head, and says so when no test ran
+- The tests of the watcher move to a host folder, because they read the process table, which the sandbox refuses
 - The written procedure puts the sandbox run before the macOS proof
 
 ## Out of scope
-- A pull request that changes documents only: no run.
-- The tests of a host folder (`test/integration/host/`): they apply a sandbox themselves and cannot run in one. The macOS proof and CI run them.
+- A test file the pull request does not add or change: it does not run in the sandbox, also when the change breaks it there. A changed support file, fixture or test setting makes no other test run.
+- A pull request that changes documents only: no run, and the merge does not ask.
+- The tests of a host folder (`test/integration/host/`): they apply a sandbox themselves, or read the process table, and cannot run in one. The macOS proof and CI run them.
+- Using the result of `fx request check` instead of a run: the run is short.
 - The macOS proof in the sandbox, and holding the order of the two runs in the merge.
-- The tests of the change only: every test runs (ADR-0076: no test is left out for its duration).
 - The merge queue (lot 3.10).
 - Protecting the computer from a hostile test (see the threat model).
 
 ## Stories
-- S-1 — One command runs the tests of a commit in the sandbox and keeps the result
+- S-1 — One command runs the added and changed tests of a commit in the sandbox
 - S-2 — The merge refuses a code pull request without that result
-- S-3 — The request check keeps the same result
 
 ## Notes
 **Items this request cites**: SEC-089, SEC-098, SEC-097.
 
 - SEC-089: the engine sandbox of an agent run does not change.
-- SEC-098: the factory runs no code of a pull request it did not create. The command takes a commit and does not know where it comes from: who runs it holds this rule, as for the macOS proof. The limit is written in the command's page (S-1, AC-6).
+- SEC-098: the factory runs no code of a pull request it did not create. The command takes a commit and does not know where it comes from: who runs it holds this rule, as for the macOS proof. The limit is written in the command's page (S-1, AC-7).
 - SEC-097: the install of the run is the one of the request check (offline, frozen lockfile, in the sandbox).
 
-**Threat model.** What is protected: `main`, against a change whose tests pass only outside the sandbox, or did not run. Who acts: a session or a person who opens a pull request by hand, by mistake or with too little care.
+**Every code pull request is asked**, one of the factory too: the merge script cannot tell them apart in a way a branch could not fake. The request check of the factory already ran all its tests in the sandbox, so for it the run is a second one of the changed files (our reading).
+
+**Threat model.** What is protected: `main`, against a new or changed test that passes only outside the sandbox, or did not run. Who acts: a session or a person who opens a pull request by hand, by mistake or with too little care.
 
 | Risk | What answers it |
 |---|---|
-| The pull request judges itself with its own kernel or settings | the reader of the merge is the kernel of `main`, and a result names the kernel and the settings that made it: another one is refused, and the command stops before any work from another kernel (S-1, AC-1 and AC-4; S-2, AC-1) |
-| Nothing ran and the result says pass | refused: no sandbox, no test file, a given file that the report does not name, a runner where no test passed, a test file that no runner gets (S-1, AC-2 and AC-3) |
-| The tests ran outside the sandbox | no option replaces the sandbox, and one criterion runs the real one (S-1, AC-7) |
-| A test changes what the next one judges | the tracked files are those of the commit each time a runner starts (S-1, AC-8) |
-| The result of another commit is taken | the result is keyed by the content of the commit, the records of the checks aside (S-1, AC-5) |
+| The pull request judges itself with its own kernel or settings | the command and the reader of the merge are the kernel of `main` with the settings of `main`, and a result names the commit of `main` it was made against: another one is refused (S-1, AC-1 and AC-6; S-2, AC-1) |
+| Nothing ran and the result says pass | a given file that the report does not name, or where no test passed, fails; with no file to run the word is `none`, never `pass`, and the merge prints it (S-1, AC-3 and AC-5; S-2, AC-3) |
+| The tests ran outside the sandbox | no option replaces the sandbox, and one criterion runs the real one (S-1, AC-8) |
+| A test changes what the next one judges | the tracked files are those of the commit each time a runner starts (S-1, AC-9) |
+| The result of another commit is taken | the result is kept under the commit (S-2, AC-1) |
 | An agent writes a result | refused inside an agent run; the folder of the results is outside every clone and no sandbox writes it (S-1, AC-1) |
 
-**Not protected.** This does **not** protect the computer from a hostile or careless test: the same tests already run outside the sandbox while the code is written, in the preflight and in the macOS proof. A test of the head runs in the process that writes the report, and the head holds the settings of its test runner: a head that wants to fake its report can, and the review stands against that. Any process of the user outside a sandbox can write the result, as it can write a proof log. Nothing holds the order of the sandbox run and the proof. The host tests do not run. A test can still differ between the sandbox and CI.
+**Not protected.** This does **not** protect the computer from a hostile or careless test: the same tests already run outside the sandbox while the code is written, in the preflight and in the macOS proof. A change of the code that makes an unchanged test fail in the sandbox is not seen before the next request check. A test of the head runs in the process that writes the report, and the head holds the settings files of its test runner: a head that wants to fake its report can, and the review stands against that. Any process of the user outside a sandbox can write the result, as it can write a proof log. Nothing holds the order of the sandbox run and the proof. The host tests do not run. A test can still differ between the sandbox and CI.
 
-**Prior art.** GitHub Security Lab, [preventing pwn requests](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/): run code of a pull request only where no secret or write right is in reach. Bazel [sandboxing](https://bazel.build/docs/sandboxing): an action that cannot be sandboxed should fail, not run unsandboxed; a sandbox that still reads the host does not hide it. Bazel [remote caching](https://bazel.build/remote/caching): a result is reused by a key made of its inputs, and an input left out of the key gives a wrong reuse; hence the kernel and the settings are checked besides the content. GitHub [secure use](https://docs.github.com/en/actions/reference/security/secure-use): a machine that persists can be changed by untrusted code; ours does, which is the first limit above.
+**Prior art.** GitHub Security Lab, [preventing pwn requests](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/): run code of a pull request only where no secret or write right is in reach. Bazel [sandboxing](https://bazel.build/docs/sandboxing): an action that cannot be sandboxed should fail, not run unsandboxed; a sandbox that still reads the host does not hide it. Bazel [remote caching](https://bazel.build/remote/caching): a result is reused only when every input is the same; hence the commit of `main` is part of what a result must match. GitHub [secure use](https://docs.github.com/en/actions/reference/security/secure-use): a machine that persists can be changed by untrusted code; ours does, which is the first limit above.
 
 **What lot 3.10 must follow.** Its proof step asks this result before it starts a proof, and starts no proof without it. Its queue still runs no code of a pull request opened by hand (REQ-085): a session runs the command for one. Both lots change `scripts/merge.ts`: they are not built at the same time.
 
 **A new request, not an amendment of REQ-085**: it does not depend on the queue, it is smaller, and an amendment would cancel the gates of REQ-085.
 
-**Time.** One run of every test in the sandbox took 23 minutes in two lanes (measures.md), on top of the macOS proof. The merge refuses a head that is behind `main`, so each merge to `main` makes every other open code pull request need a new run.
+**Time.** Every test took 23 minutes in the sandbox, in two lanes: the reason of the user's choice. The changed files of @@TIME@@ (measures.md). The merge refuses a head that is behind `main`, so each merge to `main` makes every other open code pull request join it and run again.
