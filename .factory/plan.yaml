@@ -501,7 +501,7 @@ lots:
     requests: [REQ-098]
     depends_on: ["3.5"]
     estimate: { build_usd: 12, gates_usd: 3 }
-    summary: "The test files that a code pull request made by hand adds or changes run in the command sandbox, and the merge is refused without that result (user, 2027-01-01; P-65; 2 stories). By our reading, the code pull requests of the factory are asked too: `fx check sandbox --head <sha>` runs them with the kernel and the settings of `main` and keeps the result, `scripts/merge.ts` reads it, and the tests of the watcher move to a host folder. It changes `scripts/merge.ts`, as REQ-085 (lot 3.10) and REQ-097 (lot 3.31) do: it is not built at the same time as either. The estimate is a hypothesis"
+    summary: "The test files that a code pull request made by hand adds or changes run in the command sandbox, and the merge is refused without that result (user, 2027-01-01; P-65; 2 stories). By our reading, the code pull requests of the factory are asked too. `fx check sandbox --head <sha>` runs these test files with the kernel and the settings of `main` and keeps the result, `scripts/merge.ts` reads it, and the tests of the watcher move to a host folder. It changes `scripts/merge.ts`, as REQ-085 (lot 3.10) and REQ-097 (lot 3.31) do: it is not built at the same time as either. The estimate is a hypothesis"
   - id: "4.2a"
     wave: W4
     requests: [REQ-089]

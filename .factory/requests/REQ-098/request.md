@@ -64,6 +64,6 @@ Probe: probe.md
 
 **What lot 3.10 must follow** (our reading). Its queue runs no code of a pull request opened by hand (REQ-085): a session runs the command for one. For a pull request of the factory nobody else would run it, so the queue runs `fx check sandbox --head <sha>` after the passing review and before the macOS proof, and starts no proof without `pass` or `none`. REQ-085 (S-3) does not say it yet: it is amended before lot 3.10 is built. Both lots change `scripts/merge.ts`: they are not built at the same time.
 
-**A new request, not an amendment of REQ-085**: it does not depend on the queue, it is smaller, and an amendment would cancel the gates of REQ-085.
+**A new request, not an amendment of REQ-085**: it does not depend on the queue, and it is smaller.
 
 **Time.** Every test took 23 minutes in the sandbox, in two lanes: the reason of the user's choice. The changed files of four merged pull requests (2 to 14 files) took from 38 seconds to about 6 minutes 20, on a Mac that ran another macOS proof at the same time (measures.md). The merge refuses a head that is behind `main`, so each merge to `main` makes every other open code pull request join it and run again.
