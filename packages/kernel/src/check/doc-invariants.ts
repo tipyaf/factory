@@ -20,6 +20,8 @@ export interface DocFacts {
   readonly commands: readonly string[];
   /** Each story with its request's state and its `gateStatus`. */
   readonly gates: readonly { readonly story: string; readonly state: LotState; readonly status: Partial<Record<Stage, GateRecord | null>> }[];
+  /** The `gateStatus` of each request that has an `architecture.md` and a story not landed on main. */
+  readonly plans: readonly { readonly request: string; readonly status: Partial<Record<Stage, GateRecord | null>> }[];
 }
 
 const WAVES = "docs/bootstrap/03-waves.md";
@@ -150,10 +152,14 @@ function commandProblems(docs: DocFacts): DocProblem[] {
     .map((name) => ({ code: "EXIT_COMMAND_UNDOCUMENTED", path: COMMANDS, message: `the command \`fx ${name}\` has no heading in ${COMMANDS}` }));
 }
 
+function staleGate(target: string, stage: Stage): DocProblem {
+  return { code: "EXIT_GATE_STALE", path: target, message: `${target} has no valid ${stage} gate: none passed, or its upstream files changed` };
+}
+
 function gateProblems(docs: DocFacts): DocProblem[] {
-  return docs.gates
-    .filter((item) => (item.state === "specified" || item.state === "building") && !item.status.specs)
-    .map((item) => ({ code: "EXIT_GATE_STALE", path: item.story, message: `${item.story} has no valid specs gate: none passed, or its upstream files changed` }));
+  const specs = docs.gates.filter((item) => (item.state === "specified" || item.state === "building") && !item.status.specs);
+  const plans = docs.plans.filter((item) => !item.status.architecture);
+  return [...specs.map((item) => staleGate(item.story, "specs")), ...plans.map((item) => staleGate(item.request, "architecture"))];
 }
 
 /** The problems of the documents against the files they describe (invariants 3, 6, 7, 8 and 9). Pure. */
