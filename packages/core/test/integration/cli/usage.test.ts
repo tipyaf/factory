@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runUsage } from "../../../src/import/usage.ts";
@@ -67,6 +67,23 @@ function importAfterFirstRead(home: string): () => number | null | undefined {
     }
   });
   return () => status;
+}
+
+/** The names of the git commands that `core usage` runs in this process, with what it says of the one request of `home`. */
+function usageWithGitLog(home: string): { readonly commands: readonly string[]; readonly document: UsageDocument } {
+  const bin = join(home, "bin");
+  const log = join(home, "git.log");
+  mkdirSync(bin);
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexec "${real}" "$@"\n`);
+  chmodSync(join(bin, "git"), 0o700);
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("PATH", `${bin}${delimiter}${process.env["PATH"] ?? ""}`);
+  const { values, problems } = runUsage({ folder: dataFolder(home), home });
+  vi.unstubAllEnvs();
+  expect(problems).toEqual([]);
+  const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
+  return { commands: lines.flatMap((line) => / (ls-tree|cat-file) /.exec(line)?.[1] ?? []), document: values as unknown as UsageDocument };
 }
 
 afterEach(() => {
@@ -174,6 +191,32 @@ describe("REQ-072/S-3 core usage", () => {
     const document = await usage(home);
     expect(groupOfStep(document, "green")).toMatchObject({ size: "S", comparable: true });
     expect(document.facts).toEqual([{ project: "alpha", request: "REQ-010", from: "main" }]);
+  });
+
+  it("REQ-072/S-3/AC-4 reads a request at main with as many git commands for thirty stories as for two", async () => {
+    const pad = "x".repeat(1_000_000);
+    // The last request holds more than one batch may give: 70 files that compress to almost nothing.
+    for (const { stories, padding, commands } of [
+      { stories: 2, padding: "", commands: ["ls-tree", "cat-file"] },
+      { stories: 30, padding: "", commands: ["ls-tree", "cat-file"] },
+      { stories: 70, padding: pad, commands: ["ls-tree", "cat-file", "cat-file"] },
+    ]) {
+      const home = newHome();
+      const last = `S-${String(stories)}`;
+      const one = checkoutWith(home, { name: "one", project: "alpha", runs: [runRecord(`REQ-010/${last}`, 1)] });
+      writeRequest(one, "REQ-010", SMALL);
+      for (let id = 2; id < stories; id += 1) write(one, storyPath("REQ-010", `S-${String(id)}`), `${storyText("REQ-010", `S-${String(id)}`, SMALL)}${padding}\n`);
+      write(one, storyPath("REQ-010", last), storyText("REQ-010", last, MIDDLE));
+      // Names that only a listing cut at NUL keeps whole: none of them is a story.
+      for (const name of ["S-98.md\nS-99.md", "S-97.md\tx", "\u00e9.md"]) write(one, `${requestFolder("REQ-010")}/stories/${name}`, "no front matter\n");
+      commitToMain(one);
+      await importCheckouts(home, [one]);
+
+      const read = usageWithGitLog(home);
+      expect(read.document.unread, last).toEqual([]);
+      expect(groupOfStep(read.document, "green"), last).toMatchObject({ comparable: true, stack: "node-ts", size: "M" });
+      expect(read.commands, last).toEqual(commands);
+    }
   });
 
   it("REQ-072/S-3/AC-5 a link, a file over 1 MiB and a file with no front matter at main make their requests unknown", async () => {
