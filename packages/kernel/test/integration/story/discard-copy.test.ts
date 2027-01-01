@@ -464,20 +464,30 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
     await put(worktree, "docs/other.txt", "changed\n");
   }
 
-  it("a discard stops after ten files that git cannot write, with a short error, and the next one writes them all", async () => {
+  it("a discard stops after ten files in a row that git cannot write, with a short error, and the next one writes them all", async () => {
     await withLinkRepo(async (repo) => {
       const { root, worktree, outside } = repo;
       const names = Array.from({ length: 30 }, (_, index) => `docs/lost-${String(index + 10)}.txt`);
       await withFilter(repo, names, "rm -f docs/lost-*.txt", `echo %f >> '${join(outside, "tried")}'; echo no text for %f >&2; exit 1`);
       const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
       expect((await textOf(join(outside, "tried")))?.trim().split("\n")).toHaveLength(10);
-      expect(output).toContain(`run the command again: ${names.slice(0, 10).join(", ")}, and 20 more; git stopped at 10 files, so 20 more were not tried`);
+      expect(output).toContain(`run the command again: ${names.slice(0, 10).join(", ")}, and 20 more; git stopped at 10 files in a row, so 20 more were not tried`);
       expect(output).toContain("no text for docs/lost-10.txt");
       expect(output).not.toContain("docs/lost-20.txt");
       await git(["config", "filter.broken.smudge", "cat"], root);
       await keepAndDiscard(repo.context, clock(), "start");
       for (const path of names) expect(await textOf(join(worktree, path))).toBe("of HEAD\n");
       expect(await git(["status", "--porcelain"], worktree)).toBe("");
+    });
+  });
+
+  it("a discard tries every missing file while git writes some between those that stop it", async () => {
+    await withLinkRepo(async (repo) => {
+      const names = Array.from({ length: 24 }, (_, index) => `docs/lost-${String(index + 10)}.${index % 2 === 0 ? "txt" : "md"}`);
+      await withFilter(repo, names, "rm -f docs/lost-*", "exit 1");
+      const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
+      expect(output).toContain(", docs/lost-28.txt, and 2 more; git says: ");
+      for (const path of names.filter((name) => name.endsWith(".md"))) expect(await textOf(join(repo.worktree, path))).toBe("of HEAD\n");
     });
   });
 

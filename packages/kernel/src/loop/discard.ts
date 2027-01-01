@@ -212,7 +212,7 @@ export interface Discarded {
 /** How many paths one command line takes: the longest names fit too. */
 const NAMED_AT_ONCE = 200;
 
-/** How many files git may stop at: one cause often stops it at each of them, and each stop takes a run of git. */
+/** How many files in a row git may stop at: one cause often stops it at each of them, and each stop takes a run of git. */
 const STOPS = 10;
 
 /** How many names, and how many lines of git, an error shows. */
@@ -223,7 +223,7 @@ interface Unwritten {
   readonly paths: readonly string[];
   /** What git said, each line once. */
   readonly reasons: readonly string[];
-  /** How many of `paths`, the last ones, git was not asked to write, since it had stopped too often. */
+  /** How many of `paths`, the last ones, git was not asked to write, since it had stopped at too many in a row. */
   readonly untried: number;
 }
 
@@ -244,7 +244,10 @@ async function writeMissing(worktree: string): Promise<Unwritten> {
     if (given.length === 0) continue;
     // On macOS git composes the letters of the names of a command line too.
     const written = await git(["-c", "core.precomposeunicode=false", "checkout-index", "--quiet", "--index", "--force", "--", ...given], worktree);
-    if (written.code === 0) continue;
+    if (written.code === 0) {
+      stops = 0;
+      continue;
+    }
     for (const line of gitFailure(written).split("\n")) reasons.add(line);
     const left = await absentFrom(worktree, given);
     if (left.length === 0 || written.code === 1) {
@@ -252,7 +255,7 @@ async function writeMissing(worktree: string): Promise<Unwritten> {
       paths.push(...(left.length === 0 ? given : left));
     } else {
       // Git stopped at one file, before those that follow it: they are given again without it.
-      stops += 1;
+      stops = left.length < given.length ? 1 : stops + 1;
       paths.push(...left.slice(0, 1));
       queue.unshift(...left.slice(1));
     }
@@ -269,7 +272,7 @@ function firstOf(entries: readonly string[], between: string): string {
 /** The refusal of a discard that leaves `paths`. */
 function notClean(worktree: string, paths: readonly string[], { reasons, untried }: Unwritten): string {
   const said = reasons.length === 0 ? "" : `; git says: ${firstOf(reasons, "\n")}`;
-  const notTried = untried === 0 ? "" : `; git stopped at ${String(STOPS)} files, so ${String(untried)} more were not tried: the next run writes them once git can write the first ones`;
+  const notTried = untried === 0 ? "" : `; git stopped at ${String(STOPS)} files in a row, so ${String(untried)} more were not tried: the next run writes them once git can write the first ones`;
   return `WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${firstOf(paths, ", ")}${notTried}${said}`;
 }
 
