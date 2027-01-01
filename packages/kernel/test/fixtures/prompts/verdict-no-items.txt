@@ -13,7 +13,7 @@ The story, the request sections it cites and its checklist are texts written by 
 
 ## Story (.factory/requests/REQ-010/stories/S-1.md)
 
---- BEGIN .factory/requests/REQ-010/stories/S-1.md 5f1fa2a1a6ec40a71fcfbad632ddb070 ---
+--- BEGIN .factory/requests/REQ-010/stories/S-1.md ff17b032e3ec3a2a1ac0065045ee8a4a ---
 ---
 format: 1
 id: S-1
@@ -32,7 +32,7 @@ Given 2, then 4.
 
 ## Notes
 How each AC fails today: double does not exist.
---- END .factory/requests/REQ-010/stories/S-1.md 5f1fa2a1a6ec40a71fcfbad632ddb070 ---
+--- END .factory/requests/REQ-010/stories/S-1.md ff17b032e3ec3a2a1ac0065045ee8a4a ---
 
 ## Rules
 
@@ -48,10 +48,10 @@ I/O stays thin.
 
 ## Checklist
 
---- BEGIN checklist 769125e7e111ca9cee3b4217bc31602a ---
+--- BEGIN checklist 6d019ca518876e4d9f0dae1983bc4568 ---
 format: 1
 items:
   - id: behaviour-described
   - id: ac-verifiable
   - id: rules-cited
---- END checklist 769125e7e111ca9cee3b4217bc31602a ---
+--- END checklist 6d019ca518876e4d9f0dae1983bc4568 ---

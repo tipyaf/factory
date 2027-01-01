@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { scryptSync } from "node:crypto";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { storyKind, type StoryKind } from "../spec/story.ts";
 import { tail } from "./green.ts";
@@ -393,10 +393,16 @@ export function neutralise(text: string): string {
     .join("\n");
 }
 
-/** A text between its own BEGIN and END lines. Both carry a code made from the text, which the text itself cannot hold, so no line of it closes the quotation (SEC-065). Pure. */
+const CODE_SALT = "factory:prompt-quotation:1";
+
+/**
+ * A text between its own BEGIN and END lines. Both carry a code made from the text, which the text itself cannot hold, so
+ * no line of it closes the quotation (SEC-065). The code is a slow hash: the text may hold a password that is masked in the
+ * prompt only later, and a fast hash beside the mask would let it be guessed. Pure.
+ */
 export function quote(name: string, text: string): string {
   const shown = neutralise(text.trim());
-  const code = createHash("sha256").update(shown).digest("hex").slice(0, 32);
+  const code = scryptSync(shown, CODE_SALT, 16).toString("hex");
   return `--- BEGIN ${name} ${code} ---\n${shown}\n--- END ${name} ${code} ---`;
 }
 

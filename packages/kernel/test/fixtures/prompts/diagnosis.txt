@@ -31,14 +31,14 @@ Given 4, then 2.
 
 ## Defect: stuck
 
---- BEGIN problems 298ad4423e20a2ec53e4529855d56011 ---
+--- BEGIN problems ec68f25ed150700fa00124cafa3ac1c7 ---
 - GREEN_CHECK_FAILED story tests fails
 - GREEN_CHECK_FAILED pnpm typecheck fails
---- END problems 298ad4423e20a2ec53e4529855d56011 ---
+--- END problems ec68f25ed150700fa00124cafa3ac1c7 ---
 
 ## Last check output
 
---- BEGIN check output 6b4e29b02083d8b0c3871d080ea964ab ---
+--- BEGIN check output 2213d9f72b7560684ebc1f541dfd7c3c ---
 FAIL packages/demo/test/unit/half.test.ts
 expected 2 to be 2.5
---- END check output 6b4e29b02083d8b0c3871d080ea964ab ---
+--- END check output 2213d9f72b7560684ebc1f541dfd7c3c ---

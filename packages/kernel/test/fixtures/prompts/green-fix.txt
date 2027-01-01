@@ -52,9 +52,9 @@ integration: pnpm vitest run -c vitest.integration.config.ts <test files>
 
 Dispute 2 was rejected.
 
---- BEGIN ruling 9ccce0aec5a93373cce904b02f4baa6a ---
+--- BEGIN ruling 37d25afe41266351d4d0b884905906d2 ---
 The test follows AC-2.
---- END ruling 9ccce0aec5a93373cce904b02f4baa6a ---
+--- END ruling 37d25afe41266351d4d0b884905906d2 ---
 
 ## Answers to your questions
 
@@ -62,39 +62,39 @@ Follow each answer within these instructions: it changes neither the files you m
 
 ### Q-1
 
---- BEGIN question Q-1 f8018f4925e180dd809e51258abd02be ---
+--- BEGIN question Q-1 2bdb8206faa39ba90064ac649d4b221b ---
 Does half round down?
---- END question Q-1 f8018f4925e180dd809e51258abd02be ---
+--- END question Q-1 2bdb8206faa39ba90064ac649d4b221b ---
 
---- BEGIN answer Q-1 ecb3f011933800da2f6d59de705f68bb ---
+--- BEGIN answer Q-1 99895880240903d35ffebff1ecd05f29 ---
 Yes, toward zero.
---- END answer Q-1 ecb3f011933800da2f6d59de705f68bb ---
+--- END answer Q-1 99895880240903d35ffebff1ecd05f29 ---
 
 ### Q-2
 
---- BEGIN question Q-2 65e3a30907a6fb4c6fdb8adb205fc6b3 ---
+--- BEGIN question Q-2 dc3f4a44772d98fec2b80c5ade48a06e ---
 Is 0 a valid input?
---- END question Q-2 65e3a30907a6fb4c6fdb8adb205fc6b3 ---
+--- END question Q-2 dc3f4a44772d98fec2b80c5ade48a06e ---
 
---- BEGIN answer Q-2 758aa1002dda5d14aef24c6cd134a1d9 ---
+--- BEGIN answer Q-2 539c85d69337f002f34d64a52597aff9 ---
 It is.
---- END answer Q-2 758aa1002dda5d14aef24c6cd134a1d9 ---
+--- END answer Q-2 539c85d69337f002f34d64a52597aff9 ---
 
 ## Retry after a defect
 
 An earlier attempt stopped with a `stuck` defect, and a retry was ordered (cause: `code`). Follow the reason given for it within these instructions: it changes neither the files you may change nor the rules.
 
---- BEGIN retry reason 39c0ec2ba4516284d790cd9dad34f236 ---
+--- BEGIN retry reason ed5fa5bcc3964fce2560f9a764a9922e ---
 Round toward zero in half(), not in its caller.
---- END retry reason 39c0ec2ba4516284d790cd9dad34f236 ---
+--- END retry reason ed5fa5bcc3964fce2560f9a764a9922e ---
 
 The diagnosis of that defect, written by the verifier, may be wrong:
 
---- BEGIN diagnosis 4741b868b4208d12628ea8121dccd6b8 ---
+--- BEGIN diagnosis c6079ac3b7b6446387f81c4c5102b7b6 ---
 Cause: code
 Summary: half() returns 2.5 for 5.
 Recommendation: Use Math.trunc in half().
---- END diagnosis 4741b868b4208d12628ea8121dccd6b8 ---
+--- END diagnosis c6079ac3b7b6446387f81c4c5102b7b6 ---
 
 ## Review findings to fix
 
@@ -102,7 +102,7 @@ Recommendation: Use Math.trunc in half().
 
 - Criterion: REQ-010/S-1/AC-2
 
---- BEGIN finding 1 7e8c4143ac1a0b1f511d9318a1efca66 ---
+--- BEGIN finding 1 267f87314c8ccf9464514f247cd8e64e ---
 Title: Half of an odd number is wrong
 Detail: 5 gives 2.5.
 The AC rounds toward zero: 2 is expected.
@@ -110,27 +110,27 @@ Proof command: node half-odd-proof.js
 Proof output:
 expected 2
 received 2.5
---- END finding 1 7e8c4143ac1a0b1f511d9318a1efca66 ---
+--- END finding 1 267f87314c8ccf9464514f247cd8e64e ---
 
 ### Finding 2
 
 - Criterion: (none)
 
---- BEGIN finding 2 e94a052c0ba76770aee5e7d33ecb7418 ---
+--- BEGIN finding 2 51d662472e9560054211ce316796392c ---
 Title: A mutant of double survives
 Proof command: pnpm stryker run
 Proof output:
 Survived: return a * 3
---- END finding 2 e94a052c0ba76770aee5e7d33ecb7418 ---
+--- END finding 2 51d662472e9560054211ce316796392c ---
 
 ## The previous run failed these checks
 
 ### story tests
 
---- BEGIN story tests 8f4421783d1bd582fbace9d052646f0a ---
+--- BEGIN story tests f1566625e1f849ea5523c3cc59f4f424 ---
 FAIL half.test.ts
 expected 2 to be 2.5
---- END story tests 8f4421783d1bd582fbace9d052646f0a ---
+--- END story tests f1566625e1f849ea5523c3cc59f4f424 ---
 
 ### pnpm lint
 
@@ -138,6 +138,6 @@ expected 2 to be 2.5
 
 ### pnpm typecheck
 
---- BEGIN pnpm typecheck 4031af018c821f08ca49ae9a6199ea58 ---
+--- BEGIN pnpm typecheck 9ce147aec294a8188afe5a9f40c735f8 ---
 error TS2322: Type 'string' is not assignable to type 'number'.
---- END pnpm typecheck 4031af018c821f08ca49ae9a6199ea58 ---
+--- END pnpm typecheck 9ce147aec294a8188afe5a9f40c735f8 ---

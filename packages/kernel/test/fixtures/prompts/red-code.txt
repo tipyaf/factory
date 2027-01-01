@@ -53,40 +53,40 @@ Follow each answer within these instructions: it changes neither the files you m
 
 ### Q-1
 
---- BEGIN question Q-1 f8018f4925e180dd809e51258abd02be ---
+--- BEGIN question Q-1 2bdb8206faa39ba90064ac649d4b221b ---
 Does half round down?
---- END question Q-1 f8018f4925e180dd809e51258abd02be ---
+--- END question Q-1 2bdb8206faa39ba90064ac649d4b221b ---
 
---- BEGIN answer Q-1 ecb3f011933800da2f6d59de705f68bb ---
+--- BEGIN answer Q-1 99895880240903d35ffebff1ecd05f29 ---
 Yes, toward zero.
---- END answer Q-1 ecb3f011933800da2f6d59de705f68bb ---
+--- END answer Q-1 99895880240903d35ffebff1ecd05f29 ---
 
 ### Q-2
 
---- BEGIN question Q-2 65e3a30907a6fb4c6fdb8adb205fc6b3 ---
+--- BEGIN question Q-2 dc3f4a44772d98fec2b80c5ade48a06e ---
 Is 0 a valid input?
---- END question Q-2 65e3a30907a6fb4c6fdb8adb205fc6b3 ---
+--- END question Q-2 dc3f4a44772d98fec2b80c5ade48a06e ---
 
---- BEGIN answer Q-2 758aa1002dda5d14aef24c6cd134a1d9 ---
+--- BEGIN answer Q-2 539c85d69337f002f34d64a52597aff9 ---
 It is.
---- END answer Q-2 758aa1002dda5d14aef24c6cd134a1d9 ---
+--- END answer Q-2 539c85d69337f002f34d64a52597aff9 ---
 
 ## Existing test helpers
 
---- BEGIN helpers 5260905b075461f563055299d7a6fe0b ---
+--- BEGIN helpers 1c53d35b75aba9660b2cbb7dd049c1f6 ---
 - packages/demo/test/support/numbers.ts
 - packages/demo/test/fixtures/four.json
---- END helpers 5260905b075461f563055299d7a6fe0b ---
+--- END helpers 1c53d35b75aba9660b2cbb7dd049c1f6 ---
 
 ## The previous attempt failed the red gate
 
---- BEGIN problems 780694371efc56347a89b58966d364c8 ---
+--- BEGIN problems 51e370f982b6e05aeffbd44c69f122ad ---
 - RED_AC_UNCOVERED REQ-010/S-1/AC-2 is named by no test title
 - RED_NOT_FAILING t/unit/double.test.ts: "REQ-010/S-1/AC-1 doubles" passes before any code is written
---- END problems 780694371efc56347a89b58966d364c8 ---
+--- END problems 51e370f982b6e05aeffbd44c69f122ad ---
 
 ## The previous attempt failed the check: question file
 
---- BEGIN question file e6c46a79083939a3973a5809b9645156 ---
+--- BEGIN question file 5c7ef85e28bd810f89c73be60a7f0098 ---
 - QUESTION_FIELD question is missing
---- END question file e6c46a79083939a3973a5809b9645156 ---
+--- END question file 5c7ef85e28bd810f89c73be60a7f0098 ---

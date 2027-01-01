@@ -13,7 +13,7 @@ Do not write a new test with `it.each` or `test.each`: write one `it(` call per 
 
 - Criterion: REQ-010/S-1/AC-2
 
---- BEGIN finding 1 7e8c4143ac1a0b1f511d9318a1efca66 ---
+--- BEGIN finding 1 267f87314c8ccf9464514f247cd8e64e ---
 Title: Half of an odd number is wrong
 Detail: 5 gives 2.5.
 The AC rounds toward zero: 2 is expected.
@@ -21,18 +21,18 @@ Proof command: node half-odd-proof.js
 Proof output:
 expected 2
 received 2.5
---- END finding 1 7e8c4143ac1a0b1f511d9318a1efca66 ---
+--- END finding 1 267f87314c8ccf9464514f247cd8e64e ---
 
 ### Finding 2
 
 - Criterion: (none)
 
---- BEGIN finding 2 e94a052c0ba76770aee5e7d33ecb7418 ---
+--- BEGIN finding 2 51d662472e9560054211ce316796392c ---
 Title: A mutant of double survives
 Proof command: pnpm stryker run
 Proof output:
 Survived: return a * 3
---- END finding 2 e94a052c0ba76770aee5e7d33ecb7418 ---
+--- END finding 2 51d662472e9560054211ce316796392c ---
 
 ## Story (.factory/requests/REQ-010/stories/S-1.md)
 
@@ -78,7 +78,7 @@ integration: pnpm vitest run -c vitest.integration.config.ts <test files>
 
 ## The previous attempt failed the red gate
 
---- BEGIN problems 780694371efc56347a89b58966d364c8 ---
+--- BEGIN problems 51e370f982b6e05aeffbd44c69f122ad ---
 - RED_AC_UNCOVERED REQ-010/S-1/AC-2 is named by no test title
 - RED_NOT_FAILING t/unit/double.test.ts: "REQ-010/S-1/AC-1 doubles" passes before any code is written
---- END problems 780694371efc56347a89b58966d364c8 ---
+--- END problems 51e370f982b6e05aeffbd44c69f122ad ---

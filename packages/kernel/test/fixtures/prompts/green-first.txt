@@ -52,7 +52,7 @@ integration: pnpm vitest run -c vitest.integration.config.ts <test files>
 
 ### story tests
 
---- BEGIN story tests f9d713a69dbbba105182132a1209bcb0 ---
+--- BEGIN story tests b9f4368621c0559b5a45939cf9e236c8 ---
 FAIL packages/demo/test/unit/double.test.ts
 Cannot find module '../../src/double.ts'
---- END story tests f9d713a69dbbba105182132a1209bcb0 ---
+--- END story tests b9f4368621c0559b5a45939cf9e236c8 ---
