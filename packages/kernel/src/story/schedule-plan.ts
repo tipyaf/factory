@@ -27,6 +27,14 @@ export interface RunningCommand {
   readonly label?: string;
 }
 
+/** What is measured of the machine at a tick (REQ-086/S-2). */
+export interface MachineFacts {
+  /** The load of the last minute. */
+  readonly load: number;
+  readonly cores: number;
+  readonly memoryShort: boolean;
+}
+
 export interface TickInput {
   readonly requests: readonly WorldRequest[];
   readonly backlog: Backlog;
@@ -34,6 +42,12 @@ export interface TickInput {
   readonly running: readonly RunningCommand[];
   readonly now: string;
   readonly openPr: boolean;
+  /** Absent: the machine holds nothing. */
+  readonly machine?: MachineFacts | undefined;
+  /** The time of the last start of a build or acceptance. */
+  readonly lastStart?: string | undefined;
+  /** The requests whose start is deferred: a unit of theirs puts no load on the machine. */
+  readonly deferred?: ReadonlySet<string>;
 }
 
 export interface PlanReason {
@@ -66,7 +80,28 @@ export interface SchedulePlan {
 }
 
 const FOOTPRINT_STAGES: readonly ScheduleStage[] = ["build", "acceptance", "pr"];
-const DEPARTURES = ["after", "overlap", "base-moved", "paused", "ceiling", "exclusive"];
+const DEPARTURES = ["after", "overlap", "base-moved", "paused", "quota", "ceiling", "exclusive", "load", "memory", "settling"];
+/** The stages that run tests: the only ones the measure of the machine holds. */
+const TEST_STAGES: readonly ScheduleStage[] = ["build", "acceptance"];
+const SETTLING_MS = 60_000;
+/** The pressure level of macOS that is critical: level 2 is read on a Mac in ordinary use. */
+const CRITICAL_PRESSURE = /^4\n?$/;
+
+/**
+ * Whether memory is short, from the text the system gives: `/proc/meminfo` on Linux, the value of
+ * `kern.memorystatus_vm_pressure_level` on macOS. A value that is absent or does not fit its form is not short. Pure.
+ */
+export function memoryShort(platform: string, text: string | undefined): boolean {
+  if (text === undefined) return false;
+  if (platform === "darwin") return CRITICAL_PRESSURE.test(text);
+  const kilobytes = (name: string): number | undefined => {
+    const found = new RegExp(`^${name}:\\s+(\\d+) kB$`, "m").exec(text)?.[1];
+    return found === undefined ? undefined : Number(found);
+  };
+  const total = kilobytes("MemTotal");
+  const available = kilobytes("MemAvailable");
+  return total !== undefined && available !== undefined && available * 10 < total;
+}
 
 function reason(code: string, detail?: string): PlanReason {
   return detail === undefined ? { code } : { code, detail };
@@ -97,7 +132,8 @@ function afterReasons(item: WorldRequest, backlog: Backlog, byId: ReadonlyMap<st
     const suffix = waited === undefined ? "" : waited.blocked !== undefined || waited.held ? " (blocked)" : waited.ignored ? " (ignored)" : "";
     reasons.push(reason("after", `${id}${suffix}`));
   }
-  if (item.pausedUntil !== undefined && latestPause([item.pausedUntil], now) !== undefined) reasons.push(reason("paused", item.pausedUntil));
+  // A held request says `held` alone: its pause is not what it waits for.
+  if (!item.held && item.pausedUntil !== undefined && latestPause([item.pausedUntil], now) !== undefined) reasons.push(reason("paused", item.pausedUntil));
   return reasons;
 }
 
@@ -107,8 +143,27 @@ function overlapDetail(other: string, mine: Footprint, theirs: Footprint): PlanR
   return reason("overlap", `${other} (${overlap.kind === "unknown" ? "unknown" : overlap.files.join(", ")})`);
 }
 
-/** The exclusive command or chosen unit that holds a request back, or the ceiling; `undefined` when there is room. */
-function capacityReason(unit: Unit, running: readonly RunningCommand[], chosen: readonly Unit[], ceiling: number): PlanReason | undefined {
+/** The pause of another request, which holds every start until it is over. */
+function quotaReason(item: WorldRequest, requests: readonly WorldRequest[], now: string): PlanReason | undefined {
+  if (item.pausedUntil !== undefined && latestPause([item.pausedUntil], now) !== undefined) return undefined;
+  const until = latestPause(requests.flatMap((other) => other.pausedUntil ?? []), now);
+  return until === undefined ? undefined : reason("quota", `until ${until}`);
+}
+
+/** What the measure of the machine holds: a build or an acceptance beside another command; one unit always goes on. */
+function machineReason(unit: Unit, input: TickInput, chosen: readonly Unit[]): PlanReason | undefined {
+  const { machine, running, lastStart, now } = input;
+  const coming = chosen.filter((item) => input.deferred?.has(item.request) !== true);
+  if (machine === undefined || !TEST_STAGES.includes(unit.stage) || running.length + coming.length === 0) return undefined;
+  if (machine.load >= machine.cores) return reason("load", `${String(Math.round(machine.load * 10) / 10)} of ${String(machine.cores)} cores`);
+  if (machine.memoryShort) return reason("memory");
+  const recent = lastStart !== undefined && Date.parse(now) - Date.parse(lastStart) < SETTLING_MS;
+  return recent || coming.some((started) => TEST_STAGES.includes(started.stage)) ? reason("settling") : undefined;
+}
+
+/** The exclusive command or chosen unit that holds a request back, the machine, or the ceiling; `undefined` when there is room. */
+function capacityReason(unit: Unit, input: TickInput, chosen: readonly Unit[]): PlanReason | undefined {
+  const { running, ceiling } = input;
   const runningName = (command: RunningCommand): string => command.request ?? command.label ?? "unknown";
   if (unit.exclusive) {
     const first = running[0];
@@ -120,12 +175,19 @@ function capacityReason(unit: Unit, running: readonly RunningCommand[], chosen: 
     const exclusive = chosen.find((item) => item.exclusive);
     if (exclusive !== undefined) return reason("exclusive", exclusive.request);
   }
+  const held = machineReason(unit, input, chosen);
+  if (held !== undefined) return held;
   return running.length + chosen.length >= ceiling ? reason("ceiling", String(ceiling)) : undefined;
+}
+
+/** What holds a unit that nothing else holds back: a usage pause, then what runs beside it. */
+function startReason(item: WorldRequest, unit: Unit, input: TickInput, chosen: readonly Unit[]): PlanReason | undefined {
+  return quotaReason(item, input.requests, input.now) ?? capacityReason(unit, input, chosen);
 }
 
 /** One tick of the scheduler: what starts now and why each other request does not. Pure. */
 export function planTick(input: TickInput): SchedulePlan {
-  const { requests, backlog, ceiling, running, now, openPr } = input;
+  const { requests, backlog, running, now, openPr } = input;
   const byId = new Map(requests.map((item) => [item.request, item]));
   const ranked = rankOrder(backlog, requests.map((item) => item.request)).flatMap((id) => {
     const item = byId.get(id);
@@ -164,7 +226,7 @@ export function planTick(input: TickInput): SchedulePlan {
         if (moved !== undefined && !takesMain(unit)) reasons.push(reason("base-moved", moved));
       }
       if (reasons.length === 0) {
-        const full = capacityReason(unit, running, chosen, ceiling);
+        const full = startReason(item, unit, input, chosen);
         if (full !== undefined) reasons.push(full);
       }
     }

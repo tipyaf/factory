@@ -87,6 +87,8 @@ export function preflightRepo(scripts: Files, mainFiles: Files, branchFiles: (ma
       ".gitignore": "node_modules\n",
       ".factory/check-scope.yaml": TABLE,
       ".factory/state/steps.jsonl": "",
+      // At a ceiling of 1 the preflight gives its steps no number of test workers (REQ-086/S-2).
+      ".factory/project.yaml": "format: 1\nscheduler:\n  max_parallel: 1\n",
       "main.txt": "main\n",
       "package.json": `${JSON.stringify(manifest, null, 2)}\n`,
       "test/macos-summary.mjs": `process.stdout.write(${JSON.stringify(MACOS_SUMMARY)});\n`,

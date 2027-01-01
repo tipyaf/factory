@@ -1,3 +1,4 @@
+import type { MachineFacts } from "./schedule-plan.ts";
 import type { LeaseHooks } from "../loop/schedule-lock.ts";
 import { SCHEDULE_STAGES, type ScheduleStage, type Standing, type Unit } from "./schedule.ts";
 import type { SchedulePlan } from "./schedule-plan.ts";
@@ -39,6 +40,8 @@ export interface OutputFds {
 
 export interface Ports {
   now(): number;
+  /** The facts of the machine; without them the tick holds nothing for it (REQ-086/S-2). */
+  machine?(): Promise<MachineFacts | undefined>;
   sleep(ms: number): Promise<void>;
   readonly entry: { readonly execPath: string; readonly script: string };
   spawn(input: { readonly argv: readonly string[]; readonly env: Readonly<Record<string, string | undefined>>; readonly cwd: string; readonly output?: OutputFds }): Child;

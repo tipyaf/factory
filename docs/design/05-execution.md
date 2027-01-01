@@ -15,7 +15,7 @@ A request is eligible when its design gate passed. Each later stage starts only 
 Each tick, for every ready unit of work:
 1. Skip if a dependency is not delivered, or its predicted files overlap a running request (ADR-0024).
 2. Respect the human rank; record and display every deviation and its reason.
-3. Respect the parallelism ceiling: max concurrent runs per machine, per provider quota (remaining quota read before starting), per project.
+3. Respect the parallelism ceiling: max concurrent runs per machine, per provider quota (remaining quota read before starting), per project. A new build or acceptance also waits while the machine is loaded, short of memory, or settling after another start; one unit always goes on. A usage pause holds every start until it is over (REQ-086).
 4. Start the next stage in a fresh isolated run.
 
 **Merge queue**: one merge at a time per repository; after each merge, in-flight integration branches rebase and rerun their full suite before their own merge.

@@ -154,6 +154,7 @@ packages/kernel/test/integration/story/run-review.test.ts
 packages/kernel/test/integration/story/run-times.test.ts
 packages/kernel/test/integration/story/run.test.ts
 packages/kernel/test/integration/story/schedule-run-commands.test.ts
+packages/kernel/test/integration/story/schedule-run-machine.test.ts
 packages/kernel/test/integration/story/schedule-run-recover.test.ts
 packages/kernel/test/integration/story/schedule-run-stop.test.ts
 packages/kernel/test/integration/story/schedule-run.test.ts

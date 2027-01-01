@@ -13,7 +13,7 @@ import { SCHEDULE_STAGES, type ScheduleStage, type Standing, type Unit } from ".
 import type { ScheduleProblem } from "../story/schedule-format.ts";
 import { LEASE_RENEW_MS } from "../story/schedule-lease.ts";
 import { earliestPause, endedLines, latestAt, latestOfRequests, startedLine } from "../story/schedule-lines.ts";
-import { planTick, type SchedulePlan } from "../story/schedule-plan.ts";
+import { planTick, type RunningCommand, type SchedulePlan } from "../story/schedule-plan.ts";
 import {
   capTargets,
   classifyEnd,
@@ -44,7 +44,7 @@ import { createOutput, listCommands, livingHolders, readChildren, removeOutput, 
 import { acquireLease, clearStop, releaseLease, renewLease, stopRequested, type HeldLease, type LockProblem } from "./schedule-lock.ts";
 import { processAlive } from "./schedule-ports.ts";
 import { readStanding, type World } from "./schedule-state.ts";
-import { readTickInput } from "./schedule-tick.ts";
+import { readTickInput, type TickInput } from "./schedule-tick.ts";
 import { behindMain, fetchMain, hasOrigin, headOf, kernelFolder, moveMain, newKernelSince } from "./schedule-main.ts";
 import { lookAtState, type StateLook } from "./seen-lines.ts";
 import { restoreSync, syncFolder } from "./sync-save.ts";
@@ -120,6 +120,8 @@ class Scheduler {
   private lastTurn: number | undefined;
   private outputs = 0;
   private readonly deferred = new Map<string, number>();
+  /** The deferred requests the last plan was told of: none of them starts from it. */
+  private plannedDeferred: ReadonlySet<string> = new Set();
   private readonly ownEnded = new Map<string, string>();
   private readonly waitedFor = new Set<number>();
   private personWait: PersonCommand | undefined;
@@ -527,7 +529,7 @@ class Scheduler {
       ...this.live.map((item) => ({ request: item.unit.request, stage: item.unit.stage, exclusive: item.unit.exclusive })),
       ...commands.persons.map((person) => ({ request: null, exclusive: true, label: `pid ${String(person.pid)}` })),
     ];
-    const plan = planTick({ requests: input.world.requests, backlog: input.backlog, ceiling: input.ceiling, running, now: this.iso(), openPr: this.options.openPr });
+    const plan = await this.planOf(input, running);
     this.plan = plan;
     this.pausedUntil = earliestPause(plan);
     for (const request of [...this.deferred.keys()]) {
@@ -540,6 +542,15 @@ class Scheduler {
       if (verdict?.outcome === "max-starts") return this.finish("max-starts", [verdict.problem], false);
     }
     return undefined;
+  }
+
+  /** The plan of a tick, with the facts of the machine as the ports give them now. */
+  private async planOf(input: TickInput, running: readonly RunningCommand[]): Promise<SchedulePlan> {
+    const { world, backlog, ceiling, lastStart } = input;
+    const machine = await this.ports.machine?.();
+    const now = this.now();
+    this.plannedDeferred = new Set([...this.deferred].filter(([, until]) => until > now).map(([request]) => request));
+    return planTick({ requests: world.requests, backlog, ceiling, running, now: this.iso(), openPr: this.options.openPr, machine, lastStart, deferred: this.plannedDeferred });
   }
 
   private noteWaits(persons: readonly PersonCommand[]): void {
@@ -576,7 +587,7 @@ class Scheduler {
 
   private async startOne(unit: Unit, plan: SchedulePlan, world: World): Promise<Started> {
     const now = this.now();
-    if ((this.deferred.get(unit.request) ?? 0) > now) return "skipped";
+    if (this.plannedDeferred.has(unit.request) || (this.deferred.get(unit.request) ?? 0) > now) return "skipped";
     const wait = deferral({
       request: unit.request,
       lastRecordAt: await this.lastRecordAt(unit.request),
@@ -586,6 +597,8 @@ class Scheduler {
     if (wait !== undefined) {
       this.deferred.set(unit.request, now + wait.waitMs);
       this.print(wait.line);
+      // The plan counted this unit as going on: plan again without its load.
+      this.needRead = true;
       return "skipped";
     }
     await this.renew();

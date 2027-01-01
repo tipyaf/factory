@@ -159,7 +159,7 @@ export function readCostCaps(text: string): CostCaps {
 }
 
 export interface SchedulerConfig {
-  /** `scheduler.max_parallel`: the ceiling of requests run at once; 1 when absent. */
+  /** `scheduler.max_parallel`: the ceiling of requests run at once; 8 when absent, 1 when invalid. */
   readonly maxParallel: number;
   readonly problems: readonly Problem[];
 }
@@ -173,7 +173,7 @@ export function readSchedulerConfig(text: string): SchedulerConfig {
     return { maxParallel: 1, problems: [problem("SCHEDULER_CONFIG_INVALID", "scheduler.max_parallel must be an integer from 1 to 8: `scheduler` must be a map", 1)] };
   }
   const scheduler = record(data["scheduler"]);
-  if (!("max_parallel" in scheduler)) return { maxParallel: 1, problems: [] };
+  if (!("max_parallel" in scheduler)) return { maxParallel: 8, problems: [] };
   const value = scheduler["max_parallel"];
   if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 8) return { maxParallel: value, problems: [] };
   return {
