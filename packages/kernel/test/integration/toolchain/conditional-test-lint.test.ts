@@ -11,6 +11,8 @@ const REFUSED: Readonly<Record<string, string>> = {
   if: 'if (ready) it("a", () => {});',
   else: 'if (ready) { setUp(); } else { test("a", () => {}); }',
   "if around a describe, one finding for its tests": 'if (ready) { describe("a", () => { it("b", () => {}); }); }',
+  "if around a describe alone": 'if (ready) describe("a", rows);',
+  "two conditions, one finding": 'if (ready) { if (other) it("a", () => {}); }',
   "if around a table, one finding for its tests": 'if (ready) { describe.each`a\n${1}`("a", () => { it("b", () => {}); }); }',
   "if around a list of cases, one finding for its tests": 'if (ready) { describe.each(rows)("a %s", () => { it("b", () => {}); }); }',
   "if inside a describe": 'describe("a", () => { if (ready) { it("b", () => {}); } });',
@@ -58,8 +60,8 @@ const ACCEPTED: Readonly<Record<string, string>> = {
 describe("REQ-020/S-1 a test under a condition", () => {
   const eslint = new ESLint({ cwd: repoRoot, ruleFilter: ({ ruleId }) => ruleId === RULE });
 
-  async function messages(text: string) {
-    const results = await eslint.lintText(IMPORTS + text, { filePath: TEST_FILE });
+  async function messages(text: string, imports = IMPORTS) {
+    const results = await eslint.lintText(imports + text, { filePath: TEST_FILE });
     return results.flatMap((result) => result.messages);
   }
 
@@ -71,6 +73,8 @@ describe("REQ-020/S-1 a test under a condition", () => {
   it("REQ-020/S-1/AC-5 a test that a condition can leave out is refused once, in every form", async () => {
     for (const [form, text] of Object.entries(REFUSED)) expect(await findings(text), form).toEqual([RULE]);
     expect(await findings('const run = ready ? it : it.skip;')).toEqual([RULE, RULE]);
+    const global = await messages('if (ready) it("a", () => {});', "");
+    expect(global.map((message) => message.ruleId), "a global").toEqual([RULE]);
     const [whole] = await messages('import * as v from "vitest";\nif (ready) v["it"]("a", () => {});');
     expect(whole?.message).toContain('`v["it"]` is under a condition');
     expect(whole?.message).toContain("declare it always. Only a host test may use `runIf`");
