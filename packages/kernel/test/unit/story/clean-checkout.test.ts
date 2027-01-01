@@ -30,6 +30,7 @@ function facts(change: Partial<CheckoutFacts> = {}): CheckoutFacts {
 const KEEPING: readonly (readonly [Partial<CheckoutFacts>, string])[] = [
   [{ stashes: ["stash@{0}"] }, "stash@{0}"],
   [{ unheld: ["refs/tags/v1"] }, "refs/tags/v1"],
+  [{ unheld: ["refs/fx/discarded/REQ-010-S-1/20260101T000000000Z-0123456789ab", "refs/tags/v1"] }, "delete it with: git update-ref -d <ref>): refs/fx/discarded/REQ-010-S-1/20260101T000000000Z-0123456789ab"],
   [{ modified: ["notes.txt"] }, "notes.txt"],
   [{ remoteUnusable: "origin gives no answer" }, "origin gives no answer"],
   [{ leftovers: [".fx/torn/steps.jsonl"] }, ".fx/torn/steps.jsonl"],

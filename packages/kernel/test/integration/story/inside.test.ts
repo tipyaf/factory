@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { entriesInside, entryInside, linkInside, readTextInside, readTextsInside, removeInside, restoreInside, writeInside, type Entry } from "../../../src/loop/inside.ts";
+import { entriesInside, entryInside, linkInside, moveInside, readTextInside, readTextsInside, removeInside, restoreInside, writeInside, type Entry } from "../../../src/loop/inside.ts";
 
 const THEIRS = "theirs\n";
 const file = (text: string, mode = 0o644): Entry => ({ kind: "file", bytes: Buffer.from(text), mode });
@@ -95,6 +95,21 @@ describe("the kernel's file access in a folder an agent wrote in (hotfix after c
     expect(await readlink(join(base, "links/one"))).toBe(outside);
     await expect(linkInside(base, "dir/a.txt", outside)).rejects.toThrow("WORKTREE_PATH_UNSAFE");
     await expect(linkInside(base, "links/one/two", base)).rejects.toThrow("WORKTREE_PATH_UNSAFE");
+  });
+
+  it("moves a file to another base without reading it, and neither over what stands there nor through a link", async () => {
+    const other = join(parent, "other");
+    await mkdir(other);
+    await chmod(join(base, "dir/a.txt"), 0o000);
+    expect(await moveInside(base, "dir/a.txt", other, "kept/dir/a.txt")).toBe(true);
+    expect((await stat(join(other, "kept/dir/a.txt"))).mode & 0o777).toBe(0);
+    expect(await moveInside(base, "dir/a.txt", other, "kept/dir/a.txt")).toBe(false);
+    await writeFile(join(other, "kept/b.txt"), THEIRS);
+    await symlink(outside, join(other, "linked"));
+    await symlink(outside, join(base, "linked"));
+    for (const to of ["kept/b.txt", "linked/b.txt", "../outside/b.txt"]) await expect(moveInside(base, "dir/sub/b.txt", other, to), to).rejects.toThrow("WORKTREE_PATH_UNSAFE");
+    expect(await moveInside(base, "linked/a.txt", other, "kept/theirs.txt").catch(() => false)).toBe(false);
+    expect([await readFile(join(other, "kept/b.txt"), "utf8"), await readFile(join(base, "dir/sub/b.txt"), "utf8")]).toEqual([THEIRS, "b\n"]);
   });
 
   it("says what stopped it when a right is refused, and leaves the file", async () => {

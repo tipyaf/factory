@@ -1,13 +1,22 @@
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import { fingerprintText } from "../gate/fingerprint.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
+import { foldedName } from "../story/steps.ts";
 import { entriesInside } from "./inside.ts";
 
-/** Paths changed in the worktree since its last commit, untracked files included. */
+/** The entries git lists, each ended by a NUL: a name may start or end with a space. */
+export async function listed(args: readonly string[], worktree: string, env: Readonly<Record<string, string>> = {}, encoding: BufferEncoding = "utf8"): Promise<string[]> {
+  const result = await git(args, worktree, env, undefined, encoding);
+  if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${gitFailure(result)}`);
+  return result.stdout.split("\0").filter((entry) => entry !== "");
+}
+
+/** Paths changed in the worktree since its last commit, untracked files included. A failure of git is never "no change". */
 export async function changedFiles(worktree: string, options: { readonly renames?: boolean } = {}): Promise<string[]> {
   const renames = options.renames === false ? ["--no-renames"] : [];
-  const output = (await git(["status", "--porcelain=v1", "-uall", "-z", ...renames], worktree)).stdout;
   const paths: string[] = [];
-  const entries = output.split("\0").filter((entry) => entry !== "");
+  const entries = await listed(["status", "--porcelain=v1", "-uall", "-z", ...renames], worktree);
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index] ?? "";
     paths.push(entry.slice(3));
@@ -16,12 +25,25 @@ export async function changedFiles(worktree: string, options: { readonly renames
   return paths.sort();
 }
 
-/** Throws away every uncommitted change; returns the paths that were changed. */
-export async function discardChanges(worktree: string): Promise<string[]> {
-  const paths = await changedFiles(worktree);
-  await gitOk(["reset", "--hard", "--quiet"], worktree);
-  await gitOk(["clean", "-fd", "--quiet"], worktree);
-  return paths;
+/**
+ * Those of `paths` that are a tracked file under another spelling. On macOS git composes the letters of a name that it
+ * reads from the disk: it shows a tracked file whose name has a decomposed letter as a new one. The disk decides: where the
+ * two spellings are two files, neither is the other. A file with hard links is never one of them, since two names can be
+ * one file there. So nothing may be lost for a name that is missing here. `env` can name another index.
+ */
+export async function trackedOtherwise(worktree: string, paths: readonly string[], env: Readonly<Record<string, string>> = {}): Promise<Set<string>> {
+  if (paths.length === 0) return new Set();
+  const tracked = await listed(["ls-files", "--cached", "-z"], worktree, env);
+  const names = new Set(tracked);
+  const spelled = new Map(tracked.map((path) => [foldedName(path), path]));
+  const same = new Set<string>();
+  for (const path of paths) {
+    const other = spelled.get(foldedName(path));
+    if (other === undefined || names.has(path)) continue;
+    const [one, two] = await Promise.all([path, other].map((name) => lstat(join(worktree, name), { bigint: true }).catch(() => undefined)));
+    if (one?.nlink === 1n && one.ino === two?.ino && one.dev === two.dev) same.add(path);
+  }
+  return same;
 }
 
 /** Files of a folder known to git (tracked or untracked, not ignored), relative to the worktree. */

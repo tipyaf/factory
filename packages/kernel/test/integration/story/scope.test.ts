@@ -61,6 +61,11 @@ describe("REQ-015/S-4 changes outside the writable paths are restored", () => {
       const touched = (await git(["log", "--format=", "--name-only", STORY_BRANCH], repo.root)).split("\n");
       expect(touched).not.toContain(NOTES);
       expect(touched).not.toContain(EXTRA);
+      const kept = String(discards(await jsonLines(repo.root, STEPS), "developer")[0]?.["kept"]);
+      expect(result.stderr).toContain(`git show --stat ${kept}\n`);
+      const texts: string[] = [];
+      for (const path of [".gitignore", NOTES, EXTRA]) texts.push(await git(["show", `${kept}:${path}`], repo.root));
+      expect(texts).toEqual(["node_modules/\ndocs/", "notes", "extra"]);
       expect(await git(["show", `${STORY_BRANCH}:.gitignore`], repo.root)).toBe(PROJECT_FILES[".gitignore"]?.trim());
       expect(await readFile(join(worktree, ".gitignore"), "utf8")).toBe(PROJECT_FILES[".gitignore"]);
       expect(await fake.prompts()).toHaveLength(2);
@@ -109,6 +114,7 @@ describe("REQ-015/S-4 changes outside the writable paths are restored", () => {
       expect(reviewerDiscards).toHaveLength(1);
       expect(reviewerDiscards[0]).toMatchObject({ target: TARGET, reason: "outside writable paths" });
       expect(reviewerDiscards[0]?.["paths"]).toEqual([MATH_FILE]);
+      expect(await git(["show", `${String(reviewerDiscards[0]?.["kept"])}:${MATH_FILE}`], repo.root)).toBe("export const broken = true;");
     });
   });
 });

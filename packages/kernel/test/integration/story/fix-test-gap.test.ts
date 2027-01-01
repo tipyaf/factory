@@ -64,6 +64,8 @@ describe("fix round: tests and proofs (hotfixes after REQ-012/S-1 and S-4)", () 
       expect((await fake.prompts())[0]).toContain("Only for a test gap");
       expect(await git(["log", "-1", "--format=%s", "--name-only"], worktree)).toBe(`test(${TARGET}): review\n\n${GAP_TEST_FILE}`);
       expect(await git(["status", "--porcelain"], worktree)).toBe("");
+      const kept = await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1-step/"], repo.root);
+      expect(await git(["show", `${kept}:proof-leftover.txt`], repo.root)).toBe("replayed");
       expect((await targetSteps(repo)).slice(-2)).toEqual(["review_red", "review_fixed"]);
       expect((await fx(["story", "status", TARGET], repo.root)).stdout).toContain("next step land");
     });
@@ -113,7 +115,9 @@ describe("fix round: tests and proofs (hotfixes after REQ-012/S-1 and S-4)", () 
       const steps = await jsonLines(repo.root, STEPS);
       expect(steps.at(-1)).toMatchObject({ step: "defect", kind: "review_red_failed", target: TARGET });
       expect(JSON.stringify(steps.at(-1))).toContain("exits with 4");
-      expect(steps.filter((record) => record["step"] === "discard" && JSON.stringify(record["paths"]) === JSON.stringify([GAP_TEST_FILE]))).toHaveLength(2);
+      const takenBack = steps.filter((record) => record["step"] === "discard" && JSON.stringify(record["paths"]) === JSON.stringify([GAP_TEST_FILE]));
+      expect(takenBack).toHaveLength(2);
+      expect(await git(["show", `${String(takenBack[0]?.["kept"])}:${GAP_TEST_FILE}`], repo.root)).toBe(GAP_TEST.trim());
       expect(steps.some((record) => record["step"] === "review_red")).toBe(false);
       expect(await git(["rev-parse", "HEAD"], worktree)).toBe(before);
       expect(await git(["status", "--porcelain"], worktree)).toBe("");
