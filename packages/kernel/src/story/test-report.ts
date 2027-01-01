@@ -1,10 +1,12 @@
+import { fileRanOutOfTime, type TestFileResult } from "./red.ts";
+
 /** What the kernel reads of a test runner's JSON report. */
 export interface TestReport {
   readonly testResults?: readonly {
     readonly name: string;
     readonly status: string;
     readonly message?: string;
-    readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string }[];
+    readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string; readonly failureMessages?: readonly string[] }[];
   }[];
 }
 
@@ -21,7 +23,7 @@ function isOptionalList(value: unknown, isItem: (item: unknown) => boolean): boo
 }
 
 function isAssertion(value: unknown): boolean {
-  return isObject(value) && typeof value["status"] === "string" && isOptionalText(value["title"]) && isOptionalText(value["fullName"]);
+  return isObject(value) && typeof value["status"] === "string" && isOptionalText(value["title"]) && isOptionalText(value["fullName"]) && isOptionalList(value["failureMessages"], (item) => typeof item === "string");
 }
 
 function isEntry(value: unknown): boolean {
@@ -46,4 +48,18 @@ export function readTestReport(text: string): TestReport | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The result of one file of a report; `file` is its path relative to the worktree. Pure. */
+export function fileResult(entry: NonNullable<TestReport["testResults"]>[number], file: string): TestFileResult {
+  const tests = (entry.assertionResults ?? []).map(({ title, fullName, status, failureMessages = [] }) => ({
+    title: title ?? fullName ?? "",
+    status,
+    ...(failureMessages.length === 0 ? {} : { failureMessages }),
+  }));
+  const message = entry.message ?? "";
+  const hidden = entry.status === "failed" && tests.length > 0 && !tests.some((test) => test.status === "failed");
+  if (hidden) return { file, fileError: message === "" ? "no message in the report" : message, tests };
+  if (tests.length === 0 && entry.status === "failed" && message !== "") return { file, loadError: message, tests };
+  return fileRanOutOfTime({ fileTimeout: message }) ? { file, fileTimeout: message, tests } : { file, tests };
 }

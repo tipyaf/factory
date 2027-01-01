@@ -12,7 +12,7 @@ import { REFUSED_EXIT, testCheckProblems } from "../story/green.ts";
 import { recordMessage } from "../story/adopt.ts";
 import { storyBodyFingerprint } from "../story/retry.ts";
 import { redCheckPrompt, redPrompt } from "../story/prompts.ts";
-import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
+import { checkRed, isUnder, onlyTimeouts, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
 import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
 import { redEnvironment } from "../engine/toolchain.ts";
 import { redEnvironmentProblems } from "../story/toolchain.ts";
@@ -228,7 +228,8 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
       continue;
     }
     questionProblems = [];
-    const gate = await redGate(context, budget, true);
+    let gate = await redGate(context, budget, true);
+    if (onlyTimeouts(gate.problems)) gate = await redGate(context, budget, true);
     ({ problems, output } = gate);
     if (problems.length > 0) await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, problems: problems.map((item) => recorded(item)) });
     if (problems.length === 0) {
