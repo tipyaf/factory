@@ -2,8 +2,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import type { Problem } from "../spec/read.ts";
+import { readSteps } from "../state/steps.ts";
 import { readSchedulerConfig } from "../story/config.ts";
 import { distinctProblems, type ScheduleProblem } from "../story/schedule-format.ts";
+import { lastTestStart } from "../story/schedule-lines.ts";
 import { parseBacklog, type Backlog } from "../story/schedule-world.ts";
 import { listRequests, readWorld, type World } from "./schedule-state.ts";
 
@@ -14,6 +16,8 @@ export interface TickInput {
   readonly backlog: Backlog;
   readonly ceiling: number;
   readonly world: World;
+  /** The time of the last start of a build or acceptance, from the `scheduled` records. */
+  readonly lastStart: string | undefined;
   /** Every problem found reading the backlog, the configuration and the world; the world is empty when there is one before it. */
   readonly problems: readonly ScheduleProblem[];
 }
@@ -40,5 +44,7 @@ export async function readTickInput(root: string, clock: () => string): Promise<
   const parsed = "problem" in read ? { backlog: { order: [], after: {} } as Backlog, problems: [] as Problem[] } : parseBacklog(read.text, await listRequests(root));
   const problems = [...("problem" in read ? [read.problem] : []), ...located(BACKLOG, parsed.problems), ...located(PROJECT, config.problems)];
   const world = problems.length > 0 ? { requests: [], problems: [] } : await readWorld(root, clock, parsed.backlog);
-  return { backlog: parsed.backlog, ceiling: config.maxParallel, world, problems: distinctProblems([...problems, ...world.problems]) };
+  const found = distinctProblems([...problems, ...world.problems]);
+  const lastStart = found.length > 0 ? undefined : lastTestStart(await readSteps(root));
+  return { backlog: parsed.backlog, ceiling: config.maxParallel, world, lastStart, problems: found };
 }

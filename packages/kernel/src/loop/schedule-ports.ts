@@ -2,6 +2,7 @@ import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { fstatSync, readSync } from "node:fs";
 import { parsePsLine } from "../story/schedule-ps.ts";
 import type { Child, ChildExit, Ports } from "../story/schedule-stop.ts";
+import { readMachineFacts } from "./machine-facts.ts";
 
 const KEPT_CHARACTERS = 4096;
 const TAIL_BYTES = 65_536;
@@ -96,6 +97,7 @@ function spawnReal(entry: Ports["entry"], input: Parameters<Ports["spawn"]>[0]):
 export function realPorts(entry: Ports["entry"]): Ports {
   return {
     now: () => Date.now(),
+    machine: readMachineFacts,
     sleep: (ms) =>
       new Promise<void>((settle) => {
         setTimeout(settle, ms);

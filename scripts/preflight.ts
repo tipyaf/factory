@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
@@ -10,7 +10,8 @@ import { requestStatus } from "../packages/kernel/src/measure/status.ts";
 import { takeMachineTurn } from "../packages/kernel/src/state/machine-turn.ts";
 import { MACHINE_MARK } from "../packages/kernel/src/story/machine-turn.ts";
 import { parseRecords } from "../packages/kernel/src/measure/status-format.ts";
-import { readLoopConfig } from "../packages/kernel/src/story/config.ts";
+import { withTestWorkers } from "../packages/kernel/src/engine/env.ts";
+import { readLoopConfig, readSchedulerConfig } from "../packages/kernel/src/story/config.ts";
 import type { StepRecord } from "../packages/kernel/src/story/steps.ts";
 import { scanRepository } from "./npx-check.ts";
 import { fullMacosDetail, NOT_NEEDED, skipAllowed, STEP_NAMES, testCounts, type StepStatus } from "./preflight-check.ts";
@@ -473,6 +474,12 @@ class Checks {
   }
 }
 
+/** The ceiling of the checkout's `project.yaml`; an absent file has no key. */
+function ceilingOf(root: string): number {
+  const path = join(root, ".factory", "project.yaml");
+  return readSchedulerConfig(existsSync(path) ? readFileSync(path, "utf8") : "").maxParallel;
+}
+
 /** What the change from `base` to `head` needs, or why that cannot be known: then every check runs. */
 async function scopeOf(root: string, base: string, head: string): Promise<Scope | string> {
   const read = await readScope(root, base, head);
@@ -511,6 +518,8 @@ async function main(args: readonly string[]): Promise<number> {
   const { start, base, scope } = turn === undefined ? before : await readChange(checks);
   // Every command of the steps inherits the mark: a test that runs fx does not wait for the turn this run holds.
   Object.assign(process.env, MACHINE_MARK);
+  // Above a ceiling of 1 the test steps share the cores with the other runs of the machine.
+  Object.assign(process.env, withTestWorkers(process.env, ceilingOf(checks.root), availableParallelism()));
   const head = start.head;
   const platform = process.platform;
   const kind = typeof scope === "string" ? "code" : scope.kind;
