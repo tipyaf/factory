@@ -12,6 +12,8 @@ const LATE_FILE = "packages/kernel/test/unit/late.test.ts";
 const NEVER = "() => new Promise(() => undefined)";
 
 const TEST_LATE = ['import { it } from "vitest";', `it("${TARGET}/AC-1 doubles", ${NEVER}, 50);`, ""].join("\n");
+/** The same beside a test that throws a value with no message: Vitest writes `"failureMessages": [null]` for it. */
+const LATE_BESIDE_OBJECT = `${TEST_LATE}it("${TARGET}/AC-2 halves", () => { throw { code: 1 }; });\n`;
 const EACH_LATE = ['import { beforeEach, expect, it } from "vitest";', `beforeEach(${NEVER}, 50);`, `it("${TARGET}/AC-2 halves", () => { expect(1).toBe(2); });`, ""].join("\n");
 const ALL_LATE = EACH_LATE.replaceAll("beforeEach", "beforeAll");
 
@@ -44,18 +46,27 @@ interface Found {
   readonly path?: string | undefined;
 }
 
-let started: Promise<readonly Found[]> | undefined;
+interface Gates {
+  /** The problems after one real run of the three files. */
+  readonly late: readonly Found[];
+  /** The problems after a run where a test that throws an object stands beside the late one. */
+  readonly besideObject: readonly Found[];
+}
 
-/** The problems of the red gate after one real run of the three files. */
-const gate = (): Promise<readonly Found[]> =>
+let started: Promise<Gates> | undefined;
+
+/** The problems of the red gate after real runs, shared by the tests of AC-3. */
+const gates = (): Promise<Gates> =>
   (started ??= withStoryRepo(async (repo) => {
     const story = await startStory(repo);
     for (const [path, text] of [[RED_TEST_FILE, TEST_LATE], [HOOK_FILE, EACH_LATE], [LATE_FILE, ALL_LATE]] as const) await put(story.names.worktree, path, text);
-    return (await redGate(story)).problems;
+    const late = (await redGate(story)).problems;
+    await put(story.names.worktree, RED_TEST_FILE, LATE_BESIDE_OBJECT);
+    return { late, besideObject: (await redGate(story)).problems };
   }));
 
-async function expectTimeout(path: string, text: string): Promise<void> {
-  const found = await gate();
+async function expectTimeout(path: string, text: string, run: keyof Gates = "late"): Promise<void> {
+  const found = (await gates())[run];
   const mine = found.filter((item) => item.path === path);
   expect(mine.map((item) => item.code), JSON.stringify(found)).toEqual(["RED_TEST_TIMEOUT"]);
   expect(mine[0]?.message).toContain(text);
@@ -86,6 +97,8 @@ afterEach(() => {
 describe("REQ-086/S-3 the time-outs of the installed Vitest", () => {
   it("REQ-086/S-3/AC-3 a test that exceeds its time limit is recognised", async () => {
     await expectTimeout(RED_TEST_FILE, `${TARGET}/AC-1 doubles`);
+    // a test beside it that throws a value with no message does not hide it
+    await expectTimeout(RED_TEST_FILE, `${TARGET}/AC-1 doubles`, "besideObject");
   });
 
   it("REQ-086/S-3/AC-3 a test whose beforeEach exceeds its time limit is recognised", async () => {
