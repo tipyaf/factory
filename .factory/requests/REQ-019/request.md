@@ -27,7 +27,7 @@ The second part of the mutation-debt request of decision 3 of the W1 review (`do
 - S-6 — The equivalent mutants are recorded
 
 ## Notes
-Runs after REQ-018 (lot 2.0's order: each request merged before the next). S-1 to S-5 do not depend on each other. S-6 depends on all of them and on REQ-018's stories: an entry of `.factory/mutation/equivalent.yaml` matches every surviving mutant with the same file, line, mutator and replacement (`scoreMutants`), and some equivalent mutants share that key with a mutant an AC kills (marked "twin" below). Recorded before the twin is killed, the entry would hide a mutant a test can kill.
+Runs after REQ-018 (lot 2.0's order: each request merged before the next). S-1 to S-5 do not depend on each other. S-6 depends on all of them and on REQ-018's stories: an entry of `.factory/mutation/equivalent.yaml` matched every surviving mutant with the same file, line, mutator and replacement (`scoreMutants`; since REQ-049/S-7 it exempts one mutant, found by the text of its line), and some equivalent mutants share that key with a mutant an AC kills (marked "twin" below). Recorded before the twin is killed, the entry would hide a mutant a test can kill.
 
 **Candidate equivalent mutants** (61 survivors under 53 entries, on `main` at `77a3e19`; the reasons are argued in the `Notes` of the story that covers each file, REQ-018's included):
 
