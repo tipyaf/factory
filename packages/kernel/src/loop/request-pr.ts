@@ -13,6 +13,7 @@ import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts
 import { appendStep, readSteps } from "../state/steps.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { readRunRecords } from "../state/runs.ts";
+import { readLoopConfig } from "../story/config.ts";
 import { listedPrs, mergedPr, openPrs, prBody, prDecision, type ListedPr, type OpenPrs, type PrStory } from "../story/pr-body.ts";
 import { addedDependencies, type AddedResult } from "../check/added-dependencies.ts";
 import { workflowProblems } from "../check/box-ci.ts";
@@ -99,7 +100,8 @@ async function branchDependencies(root: string, main: string, head: string): Pro
 
 /** Pushes the request's integration branch and opens its pull request from the records (REQ-022/S-4). */
 export async function openRequestPr(root: string, request: string, clock: () => string): Promise<RequestPrOutcome> {
-  const { config, branch, head } = await integrationTip(root, request);
+  const config = readLoopConfig(await readText(join(root, ".factory", "project.yaml")));
+  const { branch, head } = await integrationTip(root, request);
   const steps = await readSteps(root);
   const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
   const acceptance = (await gateStatus(records, request, root, nodeFs)).acceptance ?? null;

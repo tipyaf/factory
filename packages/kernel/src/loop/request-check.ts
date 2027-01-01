@@ -279,12 +279,11 @@ async function commitRecords(root: string, request: string, head: string, checks
   return commitStateRecords(root, request, `state(${request}): request check ${result} at ${head.slice(0, 7)}`);
 }
 
-/** The loop configuration, and the integration branch of `request` with its tip, `""` without that branch. */
-export async function integrationTip(root: string, request: string): Promise<{ config: LoopConfig; branch: string; head: string }> {
-  const config = readLoopConfig(await readText(join(root, ".factory", "project.yaml")));
+/** The integration branch of `request` with its tip, `""` without that branch. */
+export async function integrationTip(root: string, request: string): Promise<{ branch: string; head: string }> {
   const branch = `fx/${request}/integration`;
   const head = (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], root)).stdout.trim();
-  return { config, branch, head };
+  return { branch, head };
 }
 
 /** Runs the request's checks in a worktree at the integration tip and records the result (REQ-022/S-2). */
@@ -306,7 +305,8 @@ export async function checkRequest(root: string, request: string, clock: () => s
  * same request that waited makes its worktree at the same path: this one removes its own before it frees the turn.
  */
 async function checkWithTurn(root: string, request: string, stories: readonly string[], turn: MachineTurn | undefined, clock: () => string): Promise<RequestCheckOutcome> {
-  const { config, branch, head } = await integrationTip(root, request);
+  const config = readLoopConfig(await readText(join(root, ".factory", "project.yaml")));
+  const { branch, head } = await integrationTip(root, request);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, request);
   await git(["worktree", "remove", "--force", worktree], root);
   await rm(worktree, { recursive: true, force: true });
