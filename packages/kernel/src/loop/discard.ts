@@ -1,20 +1,13 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, gitFailure, gitOk } from "../git/git.ts";
+import { git, gitOk } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
 import { DISCARD_REASONS, expiredCopies, keptFolder, keptRef } from "../story/steps.ts";
 import { clearHandoff, entriesInside } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { changedFiles, discardChanges } from "./worktree.ts";
-
-/** The paths git lists, each ended by a NUL: a name may start or end with a space. */
-async function listed(args: readonly string[], worktree: string, env: Readonly<Record<string, string>> = {}): Promise<string[]> {
-  const result = await git(args, worktree, env);
-  if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${gitFailure(result)}`);
-  return result.stdout.split("\0").filter((path) => path !== "");
-}
+import { changedFiles, discardChanges, listed } from "./worktree.ts";
 
 interface Copy {
   readonly ref: string;
@@ -69,30 +62,48 @@ async function copyWorktree(context: StoryContext, at: string): Promise<Copy> {
   }
 }
 
+export interface Discarded {
+  readonly paths: readonly string[];
+  /** The ref of the copy. */
+  readonly kept: string;
+}
+
 /**
- * Throws away what an interrupted run left in the worktree and logs it as a `discard` record (REQ-004/S-7). A copy is
- * on a local ref before anything is destroyed; the five latest copies of a story stay.
+ * Throws away every uncommitted change of the story worktree, once a copy of its files is on a local ref; undefined when
+ * nothing is changed. The five latest copies of a story stay.
  */
-export async function discardLeftovers(context: StoryContext, clock: Clock): Promise<void> {
+export async function keepAndDiscard(context: StoryContext, at: string): Promise<Discarded | undefined> {
   const worktree = context.names.worktree;
-  for (const path of [".fx/question.yaml", ".fx/dispute.yaml", ".fx/story.diff", ".fx/proofs"]) await clearHandoff(worktree, path);
-  const copy = (await changedFiles(worktree)).length === 0 ? undefined : await copyWorktree(context, clock());
+  if ((await changedFiles(worktree)).length === 0) return undefined;
+  const copy = await copyWorktree(context, at);
   let revealed: string[] = [];
   let changed: string[];
   try {
     changed = await discardChanges(worktree, async () => {
-      revealed = (await copy?.complete()) ?? [];
+      revealed = await copy.complete();
     });
   } finally {
-    await copy?.remove();
+    await copy.remove();
   }
-  const paths = [...new Set([...changed, ...revealed])].sort();
-  if (paths.length === 0) return;
-  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, reason: DISCARD_REASONS.interrupted, ...(copy === undefined ? {} : { kept: copy.ref }) });
-  if (copy === undefined) return;
-  process.stderr.write(`fx: ${String(paths.length)} changed file${paths.length === 1 ? "" : "s"} of the worktree of ${context.target} thrown away; see the copy with: git show --stat ${copy.ref}\n`);
-  const refs = await gitOk(["for-each-ref", "--format=%(refname)", keptFolder(context.target)], worktree);
-  for (const old of expiredCopies(refs.split("\n").filter((ref) => ref !== ""), copy.ref)) await gitOk(["update-ref", "-d", old], worktree);
+  // An old copy that git does not delete does no harm: it stays.
+  const refs = (await git(["for-each-ref", "--format=%(refname)", keptFolder(context.target)], worktree)).stdout.split("\n");
+  for (const old of expiredCopies(refs.filter((ref) => ref !== ""), copy.ref)) await git(["update-ref", "-d", old], worktree);
+  return { paths: [...new Set([...changed, ...revealed])].sort(), kept: copy.ref };
+}
+
+/** What a person reads about a copy. */
+export function keptText({ paths, kept }: Discarded): string {
+  return `${String(paths.length)} changed file${paths.length === 1 ? "" : "s"} of the worktree thrown away; see the copy with: git show --stat ${kept}`;
+}
+
+/** Throws away what an interrupted run left in the worktree, and logs it as a `discard` record (REQ-004/S-7). */
+export async function discardLeftovers(context: StoryContext, clock: Clock): Promise<void> {
+  const { names, root, config, target } = context;
+  for (const path of [".fx/question.yaml", ".fx/dispute.yaml", ".fx/story.diff", ".fx/proofs"]) await clearHandoff(names.worktree, path);
+  const discarded = await keepAndDiscard(context, clock());
+  if (discarded === undefined) return;
+  await appendStep(root, { at: clock(), level: config.level, target, step: "discard", ...discarded, reason: DISCARD_REASONS.interrupted });
+  process.stderr.write(`fx: ${target}: ${keptText(discarded)}\n`);
 }
 
 /** Takes the last commit of the story branch back, with a `discard` record of its paths, so no stray commit lands. */

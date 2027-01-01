@@ -1,13 +1,19 @@
 import { fingerprintText } from "../gate/fingerprint.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
 import { entriesInside } from "./inside.ts";
 
-/** Paths changed in the worktree since its last commit, untracked files included. */
+/** The entries git lists, each ended by a NUL: a name may start or end with a space. */
+export async function listed(args: readonly string[], worktree: string, env: Readonly<Record<string, string>> = {}): Promise<string[]> {
+  const result = await git(args, worktree, env);
+  if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${gitFailure(result)}`);
+  return result.stdout.split("\0").filter((entry) => entry !== "");
+}
+
+/** Paths changed in the worktree since its last commit, untracked files included. A failure of git is never "no change". */
 export async function changedFiles(worktree: string, options: { readonly renames?: boolean } = {}): Promise<string[]> {
   const renames = options.renames === false ? ["--no-renames"] : [];
-  const output = (await git(["status", "--porcelain=v1", "-uall", "-z", ...renames], worktree)).stdout;
   const paths: string[] = [];
-  const entries = output.split("\0").filter((entry) => entry !== "");
+  const entries = await listed(["status", "--porcelain=v1", "-uall", "-z", ...renames], worktree);
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index] ?? "";
     paths.push(entry.slice(3));

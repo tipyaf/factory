@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { exists } from "../../../src/loop/util.ts";
 import { adopted, dropSteps, everything, integrationAt, ofStep, restoreWorktree } from "../../support/adopt-state.ts";
 import { NPM_SECRET } from "../../support/fake-secrets.ts";
+import { failingGit } from "../../support/failing-git.ts";
 import { commitOnBranch, RESTART_ARGS } from "../../support/integration-commit.ts";
 import {
   appendLine,
@@ -174,8 +175,8 @@ async function landedStory(repo: StoryRepo): Promise<string> {
   return commitWithSubject(repo.root, INTEGRATION, `land(${TARGET})`);
 }
 
-/** Runs the story twice: the first run finishes the landing with no agent and no check, the second one changes nothing. */
-async function expectFinished(repo: StoryRepo, state: string): Promise<void> {
+/** Runs the story twice: the first run finishes the landing with no agent and no check, the second one changes nothing. Returns what the first one printed. */
+async function expectFinished(repo: StoryRepo, state: string): Promise<string> {
   const gates = await readFile(join(repo.root, GATES), "utf8");
   const fake = await fakeClaude(join(repo.root, "..", "fake-finish"), [{ exit: 1 }]);
   const first = await fx(["story", "run", TARGET], repo.root, fake.env);
@@ -193,6 +194,7 @@ async function expectFinished(repo: StoryRepo, state: string): Promise<void> {
   expect(second.code, `${state}: ${second.stdout}${second.stderr}`).toBe(0);
   expect(await everything(repo.root), state).toEqual(before);
   expect(await fake.prompts(), state).toEqual([]);
+  return first.stdout;
 }
 
 describe("REQ-074/S-1 fx story run finishes a landing", () => {
@@ -222,6 +224,17 @@ describe("REQ-074/S-1 fx story run finishes a landing", () => {
       await restoreWorktree(repo);
       await expectFinished(repo, "only the worktree is left");
       expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(tip);
+
+      const note = join(await restoreWorktree(repo), "note.md");
+      await writeFile(note, "a person's note\n");
+      const refused = await fx(["story", "run", TARGET], repo.root, await failingGit(join(repo.root, "..", "no-copy"), "write-tree"));
+      expect(refused.code, refused.stdout + refused.stderr).not.toBe(0);
+      expect(refused.stdout + refused.stderr).toContain("WORKTREE_NOT_COPIED");
+      expect(await exists(note)).toBe(true);
+      const said = await expectFinished(repo, "a person's file in the worktree that is left");
+      const kept = await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1/"], repo.root);
+      expect(said).toContain(kept);
+      expect(await git(["show", `${kept}:note.md`], repo.root)).toBe("a person's note");
 
       await integrationAt(repo.root, merge);
       await dropSteps(repo.root, ["landed"]);

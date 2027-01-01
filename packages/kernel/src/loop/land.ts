@@ -21,6 +21,7 @@ import { runChecks } from "./green.ts";
 import { checkIdentity } from "./check-identity.ts";
 import { keptChecks } from "./check-memo.ts";
 import { checkReuse } from "../story/check-identity.ts";
+import { keepAndDiscard, keptText } from "./discard.ts";
 import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
 import { writeInside } from "./inside.ts";
 import { readContents, scanContents, scannedDiff, writeBlob } from "./state-commit.ts";
@@ -160,21 +161,28 @@ async function recordLanded(context: StoryContext, clock: Clock, contents: Map<s
   contents.set(STEPS_FILE, Buffer.concat([steps, Buffer.from(`${JSON.stringify(landed)}\n`)]));
 }
 
-async function removeWorktree(context: StoryContext): Promise<void> {
+/**
+ * Removes the worktree and ends the landing. A file that a person changed or added there since the checks is copied on a
+ * local ref first, which `detail` names; when it cannot be copied, the worktree stays and the next run tries again.
+ */
+async function removeWorktree(context: StoryContext, clock: Clock, detail: string): Promise<StepOutcome> {
   await restoreTests(context);
+  const discarded = await keepAndDiscard(context, clock());
   await gitOk(["worktree", "remove", "--force", context.names.worktree], context.root);
+  return { ok: true, detail: discarded === undefined ? detail : `${detail}; ${keptText(discarded)}` };
 }
 
-/** Removes the worktree of a finished landing, also one that an earlier removal left in part. */
-async function removeLeftWorktree(context: StoryContext): Promise<void> {
+/** Removes the worktree of a finished landing, also one that an earlier removal left in part: git reads nothing there any more, so no copy is made. */
+async function removeLeftWorktree(context: StoryContext, clock: Clock, detail: string): Promise<StepOutcome> {
   const { root, names } = context;
   const real = (path: string): Promise<string> => realpath(path).catch(() => path);
   const listed = parseWorktrees(await gitOk(["worktree", "list", "--porcelain"], root));
   const paths = await Promise.all(listed.map((entry) => real(entry.path)));
   const registered = paths.includes(await real(names.worktree));
-  if (!removalCut({ registered, dotGit: await isEntry(join(names.worktree, ".git")) })) return removeWorktree(context);
+  if (!removalCut({ registered, dotGit: await isEntry(join(names.worktree, ".git")) })) return removeWorktree(context, clock, detail);
   await rm(names.worktree, { recursive: true, force: true });
   await gitOk(["worktree", "prune"], root);
+  return { ok: true, detail };
 }
 
 /**
@@ -213,8 +221,8 @@ export async function finishLanding(context: StoryContext, clock: Clock): Promis
     if (!recordedLanding) await recordLanded(context, clock, scanned.contents);
     await commitState(context, tip, scanned.contents);
   }
-  if (left) await removeLeftWorktree(context);
-  return { ok: true, detail: `landing on ${names.integrationBranch} finished` };
+  const detail = `landing on ${names.integrationBranch} finished`;
+  return left ? removeLeftWorktree(context, clock, detail) : { ok: true, detail };
 }
 
 /** A refused landing, with the defect that lets `fx story restart` run when the refusal is one that records it. */
@@ -277,6 +285,5 @@ export async function landStep(context: StoryContext, clock: Clock): Promise<Ste
   }
   await recordLanded(context, clock, scanned.contents);
   await commitState(context, merged.commit, scanned.contents);
-  await removeWorktree(context);
-  return { ok: true, detail: `landed on ${names.integrationBranch}` };
+  return removeWorktree(context, clock, `landed on ${names.integrationBranch}`);
 }
