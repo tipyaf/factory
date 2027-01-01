@@ -81,7 +81,7 @@ usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box up
 |---|---|
 | `status` | The repository's recipe version, the box's, and the problems between them. |
 | `up` | Runs `box-up.sh`, then fails on any problem of the box status. |
-| `upgrade` | Brings the box to the repository's recipe; refused when the box is ahead, or when a newer recipe started in it (`BOX_AHEAD`). |
+| `upgrade` | Brings the box to the repository's recipe; refused when the box is ahead (`BOX_AHEAD`). |
 | `shell` | Opens a shell in the box. |
 | `reach list|add|remove` | Edits the host's reach list; the box is not touched. |
 | `accept-risk` | A person in a terminal accepts, once, that project code runs on this computer outside the box. |
