@@ -1,7 +1,8 @@
 import { isMap, isScalar, LineCounter, parseDocument } from "yaml";
-import { problem } from "../spec/common.ts";
+import { isNonEmptyString, problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { TreeFile } from "./box-kernel.ts";
+import { platformTests, type PlatformSigns } from "./platform-tests.ts";
 
 export const SCOPE_TABLE_PATH = ".factory/check-scope.yaml";
 
@@ -18,7 +19,7 @@ export interface ScopeRule {
 export interface ScopeTable {
   readonly documents: readonly ScopeDocument[];
   readonly checks: readonly ScopeRule[];
-  readonly platformTests?: string;
+  readonly platformTests?: PlatformSigns;
 }
 
 export interface Change {
@@ -174,6 +175,26 @@ function readChecks(value: unknown, report: Report): ScopeRule[] {
   return checks;
 }
 
+/** A list of texts, none of them empty: an empty text would be in every file. */
+function readTexts(value: unknown, key: string, report: Report): string[] {
+  if (value === undefined) return [];
+  if (Array.isArray(value) && value.every(isNonEmptyString)) return value;
+  report(`\`${key}\` must be a list of texts`, "platform_tests", key);
+  return [];
+}
+
+function readSigns(value: unknown, report: Report): PlatformSigns | undefined {
+  if (value === undefined) return undefined;
+  if (!isMapping(value)) {
+    report("`platform_tests` must be a mapping", "platform_tests");
+    return undefined;
+  }
+  extraKeys(value, ["only", "helpers", "split"], report, "platform_tests");
+  const { only, helpers, split } = value;
+  if (only === undefined || (Array.isArray(only) && only.length === 0)) report("`only` must be a list of at least one text", "platform_tests", "only");
+  return { only: readTexts(only, "only", report), helpers: readTexts(helpers, "helpers", report), split: readTexts(split, "split", report) };
+}
+
 /** The table of `text`, or one `SCOPE_TABLE_INVALID` for each fault. */
 export function parseScopeTable(text: string): { table: ScopeTable } | { problems: Problem[] } {
   const lines = new LineCounter();
@@ -203,10 +224,9 @@ export function parseScopeTable(text: string): { table: ScopeTable } | { problem
   if (value["format"] !== 1) report("`format` must be 1", "format");
   const documents = readDocuments(value["documents"], report);
   const checks = readChecks(value["checks"], report);
-  const platform = value["platform_tests"];
-  if (platform !== undefined && !isFilePath(platform)) report("`platform_tests` must be a relative file", "platform_tests");
+  const signs = readSigns(value["platform_tests"], report);
   if (problems.length > 0) return { problems };
-  return { table: { documents, checks, ...(typeof platform === "string" ? { platformTests: platform } : {}) } };
+  return { table: { documents, checks, ...(signs === undefined ? {} : { platformTests: signs }) } };
 }
 
 /** The entries of `git diff --raw -z --no-renames`, or `undefined` when one cannot be read. */
@@ -254,7 +274,7 @@ interface Judged extends ScopeFile {
   readonly tests: readonly string[];
 }
 
-function judge(change: Change, table: ScopeTable, files: readonly TreeFile[]): Judged {
+function judge(change: Change, table: ScopeTable, files: readonly TreeFile[], plain: ReadonlySet<string>, macOs: ReadonlySet<string>): Judged {
   const { path } = change;
   const code = (why: string): Judged => ({ path, kind: "code", why, tests: [] });
   const forced = alwaysCode(change);
@@ -266,13 +286,9 @@ function judge(change: Change, table: ScopeTable, files: readonly TreeFile[]): J
   const readers = entry.tests === undefined ? documentReaders(path, files) : { tests: entry.tests };
   if ("code" in readers) return code(`read by ${readers.code}, which is not a test`);
 
-  const plain = new Map(files.filter((file) => file.mode.startsWith("100")).map((file) => [file.path, file.text] as const));
-  const list = table.platformTests === undefined ? "" : plain.get(table.platformTests);
-  if (list === undefined) return code(`the list of platform tests ${table.platformTests ?? ""} is not a file of the head`);
-  const platform = new Set(list.split("\n").map((line) => line.trim()).filter((line) => !line.startsWith("#")));
   for (const test of readers.tests) {
     if (!plain.has(test)) return code(`its test ${test} is not a file of the head`);
-    if (platform.has(test)) return code(`its test ${test} needs another platform`);
+    if (macOs.has(test)) return code(`its test ${test} needs another platform`);
   }
   if (readers.tests.length === 0) return { path, kind: "document", why: "no test reads it", tests: [] };
   return { path, kind: "tested-document", why: "tests read it", tests: readers.tests };
@@ -320,7 +336,14 @@ export function decideScope(input: ScopeInput): Scope {
   if (changes.length === 0) return everything("there is no change");
   if (files === undefined) return everything("the tree of the head cannot be read");
 
-  const judged = changes.map((change) => judge(change, table, files));
+  const plain = files.filter((file) => file.mode.startsWith("100"));
+  const computed = table.platformTests === undefined ? { tests: [], problems: [] } : platformTests(plain, table.platformTests);
+  const [doubt] = computed.problems;
+  if (doubt !== undefined) return everything(doubt.path === undefined ? doubt.message : `${doubt.path}:${String(doubt.line)}: ${doubt.message}`);
+
+  const paths = new Set(plain.map((file) => file.path));
+  const macOs = new Set(computed.tests.map((test) => test.path));
+  const judged = changes.map((change) => judge(change, table, files, paths, macOs));
   const kind = highest(judged);
   const first = judged.find((file) => file.kind === kind);
   const unmatched = judged.find(

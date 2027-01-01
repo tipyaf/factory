@@ -74,14 +74,31 @@ A list that the base does not have yet is a start: the command asks for no reaso
 
 Always code, whatever the table says: a program file, a link, an executable file, the table itself, and every file that steers an agent (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, `.claude/`, playbooks, `.factory/rules/`). No table, a table that cannot be read and a list of changes that cannot be read are code too: when in doubt, everything runs.
 
-The table has two parts.
+The table has three parts.
 
 - `documents`: a file, or a folder with a final `/`. The tests that read a document are found by the kernel: those that hold its name. An entry with `tests` gives its own list instead; use it where tests write invented files of the same name.
+- `platform_tests`, optional: the signs of the integration tests that need macOS (below). A document that such a test reads is code.
 - `checks`: the ids of the checks and what starts them. `always`; `code`, any code; `tests`, code or a document that a test reads; or a list of patterns. A code file that matches no pattern of the table starts every check that has a list. A check that the table does not name always runs.
 
 **A new check comes with its line in the table.** It covers the changed files only; a wider one needs a reason, which is that its fault can show in a file that did not change. The reasons of today's checks are in [the request](../../.factory/requests/REQ-067/request.md), "Perimeter of each check".
 
 A document that a test reads through a name built at run time is not seen. Name it in the table with its `tests`.
+
+### The integration tests that need macOS
+
+The kernel computes them from the texts of the head: the `*.test.*` files under `packages/` or `scripts/` with a `test` and an `integration` folder in their path. `platform_tests` gives three lists of texts:
+
+- `only`, required, not empty: texts that work on macOS alone;
+- `helpers`: functions that need macOS. An exported function of a `test/support/` folder that calls one, directly or through another, counts as one;
+- `split`: texts by which a test says that it handles both systems itself.
+
+A file with a text of `split` works on both systems. Else a file with a text of `only`, or a call of a helper, needs macOS. Else it does not.
+
+A test that needs macOS for a reason that its text does not show says so in one line of comment of its own: `// needs-macos (<why>): <the reason, in words>`, where `<why>` is `fails on Linux` or `not on CI`. The line is refused with another word, without a reason, twice in a file, or when the signs already say that the file needs macOS.
+
+A refused line, or signs that show no test that needs macOS, make the change code and every check runs. A project without `platform_tests` has no such test.
+
+The commands and scripts of this repository that run the tests of one system still read `scripts/macos-integration-tests.txt`: keep it when you add a test.
 
 Who follows the table:
 
