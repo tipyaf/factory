@@ -7,7 +7,7 @@ import { maskPrompt } from "../../../src/story/prompt-mask.ts";
 import * as prompts from "../../../src/story/prompts.ts";
 import { specCorrectPrompt } from "../../../src/story/spec-correct.ts";
 import { specWritePrompt } from "../../../src/story/spec-write.ts";
-import { databaseUrl } from "../../support/fake-secrets.ts";
+import { databaseUrl, KEY_HEADER, privateKey } from "../../support/fake-secrets.ts";
 import * as inputs from "../../support/prompt-inputs.ts";
 import { codeOf, QUOTATION } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
@@ -158,6 +158,25 @@ describe("REQ-011/S-4 the text of an agent is data in every prompt", () => {
     expect(around.text).toBe(`x[masked:GH_TOKEN]\n${prompts.quote("a.md", held)}\n[masked:GH_TOKEN]y`);
     const ending = prompts.quote("b.md", `one${value.trimEnd()}`);
     expect([...maskPrompt(ending, { known: [{ name: "GH_TOKEN", value }], allowed: new Set() }).text.matchAll(QUOTATION)].map(([, , code, text]) => [code, text])).toEqual([[codeOf("one[masked:GH_TOKEN]"), "one[masked:GH_TOKEN]"]]);
+  });
+
+  it("REQ-011/S-4/AC-1 two texts of agents that hold the two halves of a secret take nothing from what stands between them", () => {
+    const [urlStart = "", urlEnd = ""] = databaseUrl("app", "${env.PW\n|| 'spring2026'}").split("\n");
+    const halves = {
+      "a database URL": [urlStart, urlEnd],
+      "a private key": [privateKey("Q"), `${"R".repeat(64)}\n-----END ${KEY_HEADER.slice("-----BEGIN ".length)}`],
+      // The second half is then in the answer of the person.
+      "a URL that waits for its end": [`${urlStart} || 'spring2026'`, "five"],
+    };
+    // An order of the kernel and the answer of a person: one word, words that a key could hold, and each character that an expression can hold.
+    const held = ["no", "Remove no story file", "Don't remove it.", 'Keep "a.md".', "Keep `a.md`.", "Keep {a}.", "Remove no story, and use ${DB}@localhost"];
+    for (const [name, [start = "", end = ""]] of Object.entries(halves)) {
+      for (const words of held) {
+        const between = [words, prompts.quote("answer Q-1", words), words].join("\n");
+        const { text } = maskPrompt([prompts.quote("question Q-1", start), between, prompts.quote("question Q-2", end)].join("\n"), { known: [], allowed: new Set() });
+        expect.soft(text, `${name}, around: ${words}`).toContain(`\n${between}\n`);
+      }
+    }
   });
 
   it("REQ-011/S-4/AC-1 a line shaped like a BEGIN or END line is marked, and a line of code is not", () => {

@@ -15,7 +15,8 @@ function run(command: string, args: readonly string[]): void {
 
 const eslint = join("node_modules", ".bin", "eslint");
 const targets = lintTargets(process.argv.slice(2));
-if (targets === "all") run(eslint, [".", "--max-warnings", "0"]);
+// The two workers of `pnpm lint`: one process alone goes past the default heap of Node on a machine of 10 GiB.
+if (targets === "all") run(eslint, [".", "--max-warnings", "0", "--concurrency", "2"]);
 else {
   const files = targets.filter((path) => existsSync(path));
   // An accepted finding of a file that is not looked at is not a stale one.
