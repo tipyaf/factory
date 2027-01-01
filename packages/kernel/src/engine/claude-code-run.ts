@@ -26,6 +26,7 @@ import { hostFolder } from "../story/host-tests.ts";
 import { stopHookCommand } from "../story/red-check.ts";
 import { pathProblems, sandboxProblems } from "../story/sandbox.ts";
 import { limitedOutput, limitReason } from "../story/run-limits.ts";
+import { maskPrompt } from "../story/prompt-mask.ts";
 import { runName, type LiveRun } from "../story/live-run.ts";
 import { readRunnerSettings, type RunnerSettings } from "../story/runner-settings.ts";
 import { buildInvocation } from "./invocation.ts";
@@ -137,7 +138,7 @@ class ContextWatch {
 
 /** The input with its texts masked, after one `alert` step per distinct secret they held. */
 async function maskedInput(input: AgentInput, rules: SecretRules, level: string): Promise<AgentInput> {
-  const prompt = maskSecrets(input.prompt, rules);
+  const prompt = maskPrompt(input.prompt, rules);
   const playbook = maskSecrets(input.playbook, rules);
   for (const [name, { findings }] of [["prompt", prompt], ["playbook", playbook]] as const) {
     // The record is committed: it says where the secret is, and holds no fingerprint of it.

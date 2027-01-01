@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { recordGate } from "../../../src/cli/commands/gate.ts";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { VERDICT_KEY_FORMAT, verdictKey } from "../../../src/gate/verdict-key.ts";
+import { databaseUrl } from "../../support/fake-secrets.ts";
 import { fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, STEPS, withStoryRepo, type FakeClaude, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
@@ -88,6 +89,7 @@ async function keyOfLastRun(repo: StoryRepo, fake: FakeClaude): Promise<string> 
     effort: argAfter(args, "--effort"),
     claudeCodeVersion: await pinnedVersion(),
     dependsOn: [await readFile(join(repo.root, DEPENDENCY), "utf8")],
+    secrets: { known: [], allowed: new Set() },
   });
 }
 
@@ -224,7 +226,8 @@ describe("REQ-050/S-3 a gate reuses the previous verdict when the verifier's inp
   it("REQ-050/S-3/AC-5 a fresh verdict stores its key, and a failed layer or an invalid verdict stores nothing reusable", async () => {
     await withStoryRepo(async (repo) => {
       const fake = await setUp(repo, [PASS, NO_VERDICT, PASS]);
-      // (a) layers 1 and 2 pass: the record holds the key of the rendered prompt.
+      // (a) layers 1 and 2 pass: the record holds the key of the prompt that the verifier got, its secrets masked.
+      await appendToBehaviour(repo.root, STORY, `The numbers come from ${databaseUrl("app", "spring2026")}.`);
       expect(await gateSpecs(repo, fake)).toBe(0);
       const fresh = verifierOf(await lastGate(repo.root));
       expect(fresh.key).toBe(await keyOfLastRun(repo, fake));

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { maskSecrets, type SecretRules } from "../check/secrets.ts";
 import type { RunRecord } from "../measure/record.ts";
 import type { GateRecord } from "../state/records.ts";
+import { maskPrompt } from "../story/prompt-mask.ts";
 import type { StepRecord } from "../story/steps.ts";
 import type { Stage } from "./required-items.ts";
 
@@ -16,11 +18,15 @@ export interface VerdictKeyInput {
   readonly claudeCodeVersion: string;
   /** The texts of the `depends_on` stories of the target, in the order of the story's `depends_on`. */
   readonly dependsOn: readonly string[];
+  /** The rules the engine masks the prompt with: the key goes in a committed record, so it is made from the masked texts. */
+  readonly secrets: SecretRules;
 }
 
-/** `sha256:<hex>` over every part of the verifier's input, each part length-prefixed; line ends of the prompt are normalised. Pure. */
+/** `sha256:<hex>` over every part of the verifier's input, each part length-prefixed; its secrets masked; line ends of the prompt are normalised. Pure. */
 export function verdictKey(input: VerdictKeyInput): string {
-  const parts = [String(input.format), input.prompt.replace(/\r\n/g, "\n"), input.playbook, input.model, input.effort, input.claudeCodeVersion, String(input.dependsOn.length), ...input.dependsOn];
+  const mask = (text: string): string => maskSecrets(text, input.secrets).text;
+  const prompt = maskPrompt(input.prompt.replace(/\r\n/g, "\n"), input.secrets).text;
+  const parts = [String(input.format), prompt, mask(input.playbook), input.model, input.effort, input.claudeCodeVersion, String(input.dependsOn.length), ...input.dependsOn.map(mask)];
   const hash = createHash("sha256");
   for (const part of parts) hash.update(`${String(Buffer.byteLength(part))}:${part}\n`);
   return `sha256:${hash.digest("hex")}`;

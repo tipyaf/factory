@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { checkGateRecord, compareUpstream, fingerprintAll, fingerprintText, isGateValid, upstreamSet } from "../../../src/gate/fingerprint.ts";
+import { gateState } from "../../../src/check/review-run.ts";
+import { checkGateRecord, compareUpstream, fingerprintAll, fingerprintText, isGateValid, specFingerprint, upstreamSet } from "../../../src/gate/fingerprint.ts";
+import type { GateRecord } from "../../../src/state/records.ts";
+import { needFingerprint } from "../../../src/story/need.ts";
+import { storyBodyFingerprint } from "../../../src/story/retry.ts";
+import { databaseUrl } from "../../support/fake-secrets.ts";
 import { memoryFs } from "../../support/memory-fs.ts";
 
 const REQ = ".factory/requests/REQ-003";
@@ -11,6 +16,26 @@ describe("REQ-003/S-3 fingerprints and invalidation", () => {
     expect(fingerprintText("a\r\nb\r\n")).toBe(unix);
     expect(unix).toBe(`sha256:${createHash("sha256").update("a\nb\n").digest("hex")}`);
     expect(fingerprintText("a\nb")).not.toBe(unix);
+  });
+
+  it("REQ-003/S-3/AC-1 a fingerprint that a record holds is made from no secret, and still changes with every other text", async () => {
+    const spec = (held: string): string => `---\nid: S-1\n---\n\n## Need\n\nUse ${held}.\r\n`;
+    const recorded: Readonly<Record<string, (text: string) => Promise<string | undefined> | string>> = {
+      gate: async (text) => (await fingerprintAll("/w", ["a.md"], memoryFs({ "/w/a.md": text })))["a.md"],
+      need: needFingerprint,
+      retry: storyBodyFingerprint,
+    };
+    for (const [name, fingerprint] of Object.entries(recorded)) {
+      const first = await fingerprint(spec(databaseUrl("app", "spring2026")));
+      expect.soft(first, name).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect.soft(await fingerprint(spec(databaseUrl("app", "summer2026"))), name).toBe(first);
+      expect.soft(await fingerprint(spec("[masked:database-url]localhost")), `${name}: that of the masked text`).toBe(first);
+      expect.soft(await fingerprint(spec(databaseUrl("app", "spring2026").replace("localhost", "remote"))), name).not.toBe(first);
+    }
+    const text = spec(databaseUrl("app", "spring2026"));
+    expect(specFingerprint("a\r\nb\r\n")).toBe(fingerprintText("a\nb\n"));
+    const record = { at: "2026-12-22T10:00:00.000Z", stage: "specs", target: "REQ-003", fingerprints: { "a.md": specFingerprint(text) } } as unknown as GateRecord;
+    expect(gateState([record], new Map([["a.md", text]]))).toContain("No gate record of a changed request is for an older text.");
   });
 
   it("REQ-003/S-3/AC-2 upstream set", () => {

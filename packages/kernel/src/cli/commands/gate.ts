@@ -5,7 +5,7 @@ import { gated } from "../../engine/running.ts";
 import { parseReasonAndCause, planOverride } from "../../gate/override.ts";
 import { isStage, semanticItems, STAGES, stagesOf, targetKind, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
-import { fingerprintText } from "../../gate/fingerprint.ts";
+import { specFingerprint } from "../../gate/fingerprint.ts";
 import { fingerprintMatchesPrompt, reusableVerdict, VERDICT_KEY_FORMAT, verdictKey } from "../../gate/verdict-key.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { acceptedFromWriter, noteItems, requestAsJudged } from "../../gate/notes-items.ts";
@@ -26,6 +26,7 @@ import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt,
 import { verifyStep } from "../../story/steps.ts";
 import { VERDICT_FILE } from "../../story/verdict-path.ts";
 import { readRunRecords } from "../../state/runs.ts";
+import { loadSecretRules } from "../../state/secret-rules.ts";
 import { appendStep, readSteps } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel, readSecurityChecklistPath } from "../../spec/project.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
@@ -242,11 +243,13 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
     : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText, requestSections: await citedRequestSections(root, folder, parsed.ok ? parsed.file.frontMatter["request_sections"] : undefined) });
   const dependencies = isRequest ? [] : parsed.ok ? parsed.file.frontMatter["depends_on"] : undefined;
   const dependsOn = await Promise.all((Array.isArray(dependencies) ? dependencies.filter((item): item is string => typeof item === "string") : []).map(async (id) => (await nodeFs.readText(join(root, folder, "stories", `${id}.md`))) ?? ""));
-  const key = verdictKey({ format: VERDICT_KEY_FORMAT, prompt, playbook: verifier.body, model: verifier.settings.model ?? "", effort: verifier.settings.effort ?? "", claudeCodeVersion: await pinnedVersion(), dependsOn });
+  const secrets = await loadSecretRules(root);
+  if ("problems" in secrets) return { record: invalidVerdict(record, `the verifier did not run: ${secrets.problems.map((item) => item.message).join("; ")}`) };
+  const key = verdictKey({ format: VERDICT_KEY_FORMAT, prompt, playbook: verifier.body, model: verifier.settings.model ?? "", effort: verifier.settings.effort ?? "", claudeCodeVersion: await pinnedVersion(), dependsOn, secrets: secrets.rules });
   if (!fresh) {
     const gates = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
     const reused = reusableVerdict(gates, await readRunRecords(root), await readSteps(root), stage, target, key);
-    if (reused?.verifier !== undefined && fingerprintMatchesPrompt(record.fingerprints[mainPath], fingerprintText(mainText))) {
+    if (reused?.verifier !== undefined && fingerprintMatchesPrompt(record.fingerprints[mainPath], specFingerprint(mainText))) {
       const runId = reused.verifier.reused_from ?? reused.verifier.run_id;
       const applied = applyVerdict(record, reused.verifier.items, runId);
       return { record: { ...applied, verifier: { ...applied.verifier, key, reused_from: runId } } };
