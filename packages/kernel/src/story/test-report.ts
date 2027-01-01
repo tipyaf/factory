@@ -6,7 +6,7 @@ export interface TestReport {
     readonly name: string;
     readonly status: string;
     readonly message?: string;
-    readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string; readonly failureMessages?: readonly string[] }[];
+    readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string; readonly failureMessages?: readonly (string | null)[] }[];
   }[];
 }
 
@@ -22,8 +22,9 @@ function isOptionalList(value: unknown, isItem: (item: unknown) => boolean): boo
   return value === undefined || (Array.isArray(value) && value.every(isItem));
 }
 
+/** Vitest writes `null` among the failure messages for a thrown value with no message. */
 function isAssertion(value: unknown): boolean {
-  return isObject(value) && typeof value["status"] === "string" && isOptionalText(value["title"]) && isOptionalText(value["fullName"]) && isOptionalList(value["failureMessages"], (item) => typeof item === "string");
+  return isObject(value) && typeof value["status"] === "string" && isOptionalText(value["title"]) && isOptionalText(value["fullName"]) && isOptionalList(value["failureMessages"], (item) => item === null || typeof item === "string");
 }
 
 function isEntry(value: unknown): boolean {
@@ -52,11 +53,10 @@ export function readTestReport(text: string): TestReport | undefined {
 
 /** The result of one file of a report; `file` is its path relative to the worktree. Pure. */
 export function fileResult(entry: NonNullable<TestReport["testResults"]>[number], file: string): TestFileResult {
-  const tests = (entry.assertionResults ?? []).map(({ title, fullName, status, failureMessages = [] }) => ({
-    title: title ?? fullName ?? "",
-    status,
-    ...(failureMessages.length === 0 ? {} : { failureMessages }),
-  }));
+  const tests = (entry.assertionResults ?? []).map(({ title, fullName, status, failureMessages = [] }) => {
+    const messages = failureMessages.filter((item) => item !== null);
+    return { title: title ?? fullName ?? "", status, ...(messages.length === 0 ? {} : { failureMessages: messages }) };
+  });
   const message = entry.message ?? "";
   const hidden = entry.status === "failed" && tests.length > 0 && !tests.some((test) => test.status === "failed");
   if (hidden) return { file, fileError: message === "" ? "no message in the report" : message, tests };
