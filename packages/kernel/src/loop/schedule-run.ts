@@ -120,6 +120,8 @@ class Scheduler {
   private lastTurn: number | undefined;
   private outputs = 0;
   private readonly deferred = new Map<string, number>();
+  /** The deferred requests the last plan was told of: none of them starts from it. */
+  private plannedDeferred: ReadonlySet<string> = new Set();
   private readonly ownEnded = new Map<string, string>();
   private readonly waitedFor = new Set<number>();
   private personWait: PersonCommand | undefined;
@@ -546,7 +548,9 @@ class Scheduler {
   private async planOf(input: TickInput, running: readonly RunningCommand[]): Promise<SchedulePlan> {
     const { world, backlog, ceiling, lastStart } = input;
     const machine = await this.ports.machine?.();
-    return planTick({ requests: world.requests, backlog, ceiling, running, now: this.iso(), openPr: this.options.openPr, machine, lastStart });
+    const now = this.now();
+    this.plannedDeferred = new Set([...this.deferred].filter(([, until]) => until > now).map(([request]) => request));
+    return planTick({ requests: world.requests, backlog, ceiling, running, now: this.iso(), openPr: this.options.openPr, machine, lastStart, deferred: this.plannedDeferred });
   }
 
   private noteWaits(persons: readonly PersonCommand[]): void {
@@ -583,7 +587,7 @@ class Scheduler {
 
   private async startOne(unit: Unit, plan: SchedulePlan, world: World): Promise<Started> {
     const now = this.now();
-    if ((this.deferred.get(unit.request) ?? 0) > now) return "skipped";
+    if (this.plannedDeferred.has(unit.request) || (this.deferred.get(unit.request) ?? 0) > now) return "skipped";
     const wait = deferral({
       request: unit.request,
       lastRecordAt: await this.lastRecordAt(unit.request),
@@ -593,6 +597,8 @@ class Scheduler {
     if (wait !== undefined) {
       this.deferred.set(unit.request, now + wait.waitMs);
       this.print(wait.line);
+      // The plan counted this unit as going on: plan again without its load.
+      this.needRead = true;
       return "skipped";
     }
     await this.renew();

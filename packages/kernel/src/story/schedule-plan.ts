@@ -46,6 +46,8 @@ export interface TickInput {
   readonly machine?: MachineFacts | undefined;
   /** The time of the last start of a build or acceptance. */
   readonly lastStart?: string | undefined;
+  /** The requests whose start is deferred: a unit of theirs puts no load on the machine. */
+  readonly deferred?: ReadonlySet<string>;
 }
 
 export interface PlanReason {
@@ -151,11 +153,12 @@ function quotaReason(item: WorldRequest, requests: readonly WorldRequest[], now:
 /** What the measure of the machine holds: a build or an acceptance beside another command; one unit always goes on. */
 function machineReason(unit: Unit, input: TickInput, chosen: readonly Unit[]): PlanReason | undefined {
   const { machine, running, lastStart, now } = input;
-  if (machine === undefined || !TEST_STAGES.includes(unit.stage) || running.length + chosen.length === 0) return undefined;
+  const coming = chosen.filter((item) => input.deferred?.has(item.request) !== true);
+  if (machine === undefined || !TEST_STAGES.includes(unit.stage) || running.length + coming.length === 0) return undefined;
   if (machine.load >= machine.cores) return reason("load", `${String(Math.round(machine.load * 10) / 10)} of ${String(machine.cores)} cores`);
   if (machine.memoryShort) return reason("memory");
   const recent = lastStart !== undefined && Date.parse(now) - Date.parse(lastStart) < SETTLING_MS;
-  return recent || chosen.some((started) => TEST_STAGES.includes(started.stage)) ? reason("settling") : undefined;
+  return recent || coming.some((started) => TEST_STAGES.includes(started.stage)) ? reason("settling") : undefined;
 }
 
 /** The exclusive command or chosen unit that holds a request back, the machine, or the ceiling; `undefined` when there is room. */
