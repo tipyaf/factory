@@ -51,7 +51,7 @@ Probe: probe.md
 
 | Risk | What answers it |
 |---|---|
-| The pull request judges itself with its own kernel or settings | the command and the reader of the merge are the kernel of `main` with the settings of `main`, and a result names the commit of `main` it was made against: another one is refused (S-1, AC-1 and AC-6; S-2, AC-1) |
+| The pull request judges itself with its own kernel or settings | the command and the reader of the merge are the kernel of `main` with the settings of `main`, and a result names the commit of `main` it was made against: another one is refused (S-1, AC-6 and AC-13; S-2, AC-1) |
 | Nothing ran and the result says pass | a given file that the report does not name, or where no test passed, fails; with no file to run the word is `none`, never `pass`, and the merge prints it (S-1, AC-3 and AC-5; S-2, AC-3) |
 | The tests ran outside the sandbox | no option replaces the sandbox; the install and each run are handed to the one sandbox runner (S-1, AC-11), and the real one holds for the three (S-1, AC-8) |
 | A test changes what the next one judges | the tracked files are compared with the commit before each runner and after the last one (S-1, AC-9); other files are not, see below |
