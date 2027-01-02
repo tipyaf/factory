@@ -16,6 +16,8 @@ export interface CheckResult {
   readonly problems?: readonly Problem[];
   /** The skipped impacted tests, one line each (`skippedTestLines`); present only when there is one. */
   readonly skipped?: readonly string[];
+  /** What a refusal names of a failed test run (`failedTestNames`); absent when nothing can be named. */
+  readonly names?: readonly string[];
 }
 
 /** The exit code of a refused command: it says nothing about what the command was asked to check. */
@@ -23,9 +25,33 @@ export const REFUSED_EXIT = 126;
 
 const REFUSAL_LIMIT = 2000;
 
+/** How each text of the project that the words of the kernel hold is written: the name of a command, the path of a file. */
+export interface ProjectTexts {
+  readonly name: (text: string) => string;
+  readonly path: (text: string) => string;
+}
+
+export type KernelWords = (project: ProjectTexts) => string;
+
+const AS_IT_IS: ProjectTexts = { name: (text) => text, path: (text) => text };
+
+/**
+ * A problem whose message is words of the kernel then a quoted output. The words are also kept apart, in a property that no
+ * record and no copy of the problem takes: the output was cut before any scan.
+ */
+export function quotingProblem(code: string, words: KernelWords, quoted?: string): Problem {
+  const text = words(AS_IT_IS);
+  return Object.defineProperty(problem(code, quoted === undefined ? text : `${text}: ${quoted}`, 1), "ownWords", { value: words });
+}
+
+/** The words of the kernel of a problem of `quotingProblem`. Pure. */
+export function ownWords(item: Problem): KernelWords | undefined {
+  return (item as Problem & { readonly ownWords?: KernelWords }).ownWords;
+}
+
 /** The `TEST_RUN_REFUSED` problem of a test runner's command. Pure. */
 export function testRunRefused(runner: string, output: string): Problem {
-  return problem("TEST_RUN_REFUSED", `the ${runner} test command was refused (exit ${String(REFUSED_EXIT)}): ${output.trim().slice(0, REFUSAL_LIMIT)}`, 1);
+  return quotingProblem("TEST_RUN_REFUSED", ({ name }) => `the ${name(runner)} test command was refused (exit ${String(REFUSED_EXIT)})`, output.trim().slice(0, REFUSAL_LIMIT));
 }
 
 /** Keeps the end of a long output, where runners print their failures and summary. */

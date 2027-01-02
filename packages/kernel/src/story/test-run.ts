@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { tail } from "./green.ts";
+import { quotingProblem, tail, type KernelWords } from "./green.ts";
 import type { TestFileResult } from "./red.ts";
 
 /** One runner's command: its exit code, its text and the files its report lists, relative to the worktree. */
@@ -45,7 +45,7 @@ function failedRuns(results: readonly TestFileResult[], runs: readonly RunnerRun
   const explained = new Set(results.filter(explains).map((result) => result.file));
   return runs
     .filter((run) => run.code !== 0 && run.files !== undefined && run.files.length > 0 && !run.files.some((file) => explained.has(file)))
-    .map((run) => problem("TEST_RUN_FAILED", `the ${run.name} test command ended with exit code ${String(run.code)} although no test failed, an error outside the tests: ${end(run.output)}`, 1));
+    .map((run) => quotingProblem("TEST_RUN_FAILED", ({ name }) => `the ${name(run.name)} test command ended with exit code ${String(run.code)} although no test failed, an error outside the tests`, end(run.output)));
 }
 
 /** Whether the runner says that no file of its own matches: the text vitest prints then, and never after an error of its own (REQ-064/S-1). */
@@ -63,12 +63,13 @@ function missingResults({ files, results, runs, impacted }: TestRun): Problem[] 
   const missing = files.filter((file) => !answered.has(file));
   const [first] = missing;
   if (first === undefined) return [];
-  if (!impacted) return missing.map((file) => ({ ...problem("TEST_FILE_NO_RESULT", `${file} has no result in the report of any test command`, 1), path: file }));
+  if (!impacted) return missing.map((file) => Object.assign(quotingProblem("TEST_FILE_NO_RESULT", ({ path }) => `${path(file)} has no result in the report of any test command`), { path: file }));
   const broken = runs.find(crashed);
   if (broken === undefined) return [];
   const report = broken.files === undefined ? "no report" : "an empty report";
-  const message = `${String(missing.length)} impacted test files have no result, first ${first}: the ${broken.name} test command ended with exit code ${String(broken.code)} and wrote ${report}: ${end(broken.output)}`;
-  return [{ ...problem("TEST_FILE_NO_RESULT", message, 1), path: first }];
+  const words: KernelWords = ({ name, path }) =>
+    `${String(missing.length)} impacted test files have no result, first ${path(first)}: the ${name(broken.name)} test command ended with exit code ${String(broken.code)} and wrote ${report}`;
+  return [Object.assign(quotingProblem("TEST_FILE_NO_RESULT", words, end(broken.output)), { path: first })];
 }
 
 /** What a test run hides behind its test statuses (REQ-064/S-1). Pure. */
