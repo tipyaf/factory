@@ -55,6 +55,8 @@ export interface MacosTests {
   readonly faults: readonly string[];
   /** The integration tests that need macOS; none when there is a fault, so nobody works on a part of them. */
   readonly tests: readonly string[];
+  /** The integration tests for both systems; none when there is a fault. */
+  readonly both: readonly string[];
 }
 
 export function macosTests(root: string, reader: PlatformReader): MacosTests {
@@ -64,13 +66,25 @@ export function macosTests(root: string, reader: PlatformReader): MacosTests {
     .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
   const { signs, refused } = signsOf(root);
   const faults = platformFaults(reader, files, signs, refused).map(({ path, line, message }) => (path === undefined ? message : `${path}:${String(line)}: ${message}`));
-  const tests = faults.length > 0 || signs === undefined ? [] : platformTests(files, signs).tests.map(({ path }) => path);
-  return { faults, tests };
+  const computed = faults.length > 0 || signs === undefined ? undefined : platformTests(files, signs);
+  const paths = (group: "tests" | "both"): string[] => computed?.[group].map(({ path }) => path) ?? [];
+  return { faults, tests: paths("tests"), both: paths("both") };
 }
 
-/** The files that need macOS, for a configuration of Vitest: it throws on a fault, so no test runs. */
+/** The groups, for a configuration of Vitest: it throws on a fault, so no test runs. */
+function testsOfConfig(root: string): MacosTests {
+  const computed = macosTests(root, "vitest");
+  if (computed.faults.length > 0) throw new Error(`the integration tests that need macOS cannot be told:\n${computed.faults.join("\n")}`);
+  return computed;
+}
+
+/** The files that need macOS: the Linux configuration leaves them out. */
 export function macosTestsOfConfig(root: string): string[] {
-  const { faults, tests } = macosTests(root, "vitest");
-  if (faults.length > 0) throw new Error(`the integration tests that need macOS cannot be told:\n${faults.join("\n")}`);
-  return [...tests];
+  return [...testsOfConfig(root).tests];
+}
+
+/** The files that the proof on the Mac runs: those that need macOS and those for both systems. */
+export function macProofOfConfig(root: string): string[] {
+  const { tests, both } = testsOfConfig(root);
+  return [...tests, ...both];
 }

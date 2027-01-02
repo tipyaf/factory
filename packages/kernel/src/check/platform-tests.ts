@@ -9,6 +9,8 @@ export interface PlatformSigns {
   readonly helpers: readonly string[];
   /** Texts by which a test says that it handles both systems itself. */
   readonly split: readonly string[];
+  /** Texts that name a system: a file that holds one, and that nothing shows to need macOS, is for both systems. */
+  readonly mentions?: readonly string[];
 }
 
 export interface SourceText {
@@ -17,7 +19,10 @@ export interface SourceText {
 }
 
 export interface PlatformTests {
+  /** The files that need macOS. */
   readonly tests: readonly { readonly path: string; readonly why: string }[];
+  /** The files for both systems: they run on macOS too. */
+  readonly both: readonly { readonly path: string; readonly why: string }[];
   readonly problems: readonly Problem[];
 }
 
@@ -32,7 +37,10 @@ const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const SUPPORT_FILE = /(?:^|\/)test\/support\/.*\.[cm]?[jt]sx?$/;
 const LINE = /^[ \t]*\/\/ needs-macos\b(.*)$/;
 const LINE_PARTS = /^ \(([^)]*)\)(?::(.*))?$/;
+/** The words of a line that says that the file needs macOS. */
 const WORDS = ["fails on Linux", "not on CI"];
+/** The word of a line that says that the file is for both systems. */
+const PART = "its macOS part";
 const EXPORTED_FUNCTION =
   /^(export (?:async )?function |export const )(\w+)(?=(?:<[^\n]*?>)?\s*\(|\s*(?::[^\n]*?)?=\s*(?:async\s*)?(?:<[^\n>]*>\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]*)?=>)/gm;
 const BODY_END = /\n(?:(?:export|function|async function|const|let|class|interface|type)\b|\/\*\*)/;
@@ -104,39 +112,50 @@ const macLines = (text: string): MacLine[] =>
     return found === null ? [] : [{ line: index + 1, rest: found[1] ?? "" }];
   });
 
-/** What is wrong with the lines of a file that has at least one, else the reason that they give. */
-function readLine(lines: readonly MacLine[], shown: string | undefined): { why: string } | { fault: string } {
+/**
+ * What is wrong with the lines of a file that has at least one, else the reason that they give and whether it is a need for
+ * macOS. `shown` is what shows that the file needs macOS, `seen` the text that shows that it is for both systems.
+ */
+function readLine(lines: readonly MacLine[], shown: string | undefined, seen: string | undefined): { why: string; needsMac: boolean } | { fault: string } {
   if (lines.length > 1) return { fault: `it has ${String(lines.length)} lines \`needs-macos\`, one is accepted` };
   const parts = LINE_PARTS.exec(lines[0]?.rest ?? "");
   if (parts === null) return { fault: "the line does not have the form `// needs-macos (<why>): <the reason, in words>`" };
   const word = parts[1] ?? "";
-  if (!WORDS.includes(word)) return { fault: `\`${word}\` is not \`${WORDS.join("` or `")}\`` };
+  const needsMac = WORDS.includes(word);
+  if (!needsMac && word !== PART) return { fault: `\`${word}\` is not \`${WORDS.join("`, `")}\` or \`${PART}\`` };
   const reason = (parts[2] ?? "").trim();
   if (reason === "") return { fault: "the reason is missing after the word" };
-  if (shown !== undefined) return { fault: `the line says nothing: ${shown}` };
-  return { why: `${word}: ${reason}` };
+  const both = needsMac || seen === undefined ? undefined : `it holds \`${seen}\`, so it is for both systems`;
+  const said = shown ?? both;
+  if (said !== undefined) return { fault: `the line says nothing: ${said}` };
+  return { why: `${word}: ${reason}`, needsMac };
 }
 
-/** The integration tests of `files` that need macOS, the lines that are refused, and signs that find nothing. */
+/** The integration tests of `files` that need macOS, those for both systems, the lines that are refused, and signs that find nothing. */
 export function platformTests(files: readonly SourceText[], signs: PlatformSigns): PlatformTests {
   const helpers = allHelpers(files, signs.helpers);
   const tests: { path: string; why: string }[] = [];
+  const both: { path: string; why: string }[] = [];
   const problems: Problem[] = [];
   let found = false;
   for (const { path, text } of files) {
     if (!isIntegrationTest(path)) continue;
-    const split = signs.split.some((item) => text.includes(item));
-    const shown = split ? undefined : shownBy(text, signs.only, helpers);
+    const split = signs.split.find((item) => text.includes(item));
+    const shown = split === undefined ? shownBy(text, signs.only, helpers) : undefined;
     if (shown !== undefined) found = true;
+    const named = split ?? (shown === undefined ? signs.mentions?.find((item) => text.includes(item)) : undefined);
     const lines = macLines(text);
-    const read = lines.length === 0 ? undefined : readLine(lines, shown);
+    const read = lines.length === 0 ? undefined : readLine(lines, shown, named);
     if (read !== undefined && "fault" in read) problems.push({ ...problem(REFUSED, read.fault, lines[0]?.line ?? 1), path });
-    // A right line gives a reason that the text does not show, so a text of `split` does not silence it.
-    const why = shown ?? (read !== undefined && "why" in read ? read.why : undefined);
+    const right = read !== undefined && "why" in read ? read : undefined;
+    // A right line of a need gives a reason that the text does not show, so a text that names a system does not silence it.
+    const why = shown ?? (right?.needsMac === true ? right.why : undefined);
     if (why !== undefined) tests.push({ path, why });
+    else if (named !== undefined) both.push({ path, why: `it holds \`${named}\`` });
+    else if (right !== undefined) both.push({ path, why: right.why });
   }
   if (!found) problems.push(problem(NOTHING, "the signs of `platform_tests` find nothing: no text of `only` and no helper shows a test that needs macOS", 1));
-  return { tests, problems };
+  return { tests, both, problems };
 }
 
 /** Who asks: the guard, the configurations of Vitest, or the step `flaky` of the preflight. */

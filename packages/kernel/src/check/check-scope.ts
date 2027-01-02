@@ -189,10 +189,10 @@ function readSigns(value: unknown, report: Report): PlatformSigns | undefined {
     report("`platform_tests` must be a mapping", "platform_tests");
     return undefined;
   }
-  extraKeys(value, ["only", "helpers", "split"], report, "platform_tests");
-  const { only, helpers, split } = value;
+  extraKeys(value, ["only", "helpers", "split", "mentions"], report, "platform_tests");
+  const { only, helpers, split, mentions } = value;
   if (only === undefined || (Array.isArray(only) && only.length === 0)) report("`only` must be a list of at least one text", "platform_tests", "only");
-  return { only: readTexts(only, "only", report), helpers: readTexts(helpers, "helpers", report), split: readTexts(split, "split", report) };
+  return { only: readTexts(only, "only", report), helpers: readTexts(helpers, "helpers", report), split: readTexts(split, "split", report), ...(mentions === undefined ? {} : { mentions: readTexts(mentions, "mentions", report) }) };
 }
 
 /** The table of `text`, or one `SCOPE_TABLE_INVALID` for each fault. */

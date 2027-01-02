@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+// needs-macos (its macOS part): it reads the processes with ps, which differs on macOS
 const WATCHER = join(import.meta.dirname, "../../watch-run.ts");
 const VITEST = join(import.meta.dirname, "../../../node_modules/vitest/vitest.mjs");
 const REPORTER = join(import.meta.dirname, "../../watch-reporter.ts");
