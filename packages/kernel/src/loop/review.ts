@@ -11,13 +11,12 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { refusedProofs } from "../story/fix.ts";
 import { reviewDiff, reviewPrompt } from "../story/prompts.ts";
 import { unreadProblems } from "../story/shown-diff.ts";
-import { attemptSteps, classifyFindings, currentReview, isMutationProof, proofInReplay, readReview, replayMacosList, type Replay } from "../story/review.ts";
+import { attemptSteps, classifyFindings, currentReview, isMutationProof, proofInReplay, readReview, type Replay } from "../story/review.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardInStep, discardLeftovers } from "./discard.ts";
-import { clearHandoff, readTextInside, removeInside, takeHandoff, writeInside } from "./inside.ts";
+import { clearHandoff, removeInside, takeHandoff, writeInside } from "./inside.ts";
 import { storyCommits } from "./land.ts";
 import { linkDependencies } from "./start.ts";
-import { filesUnder } from "./worktree.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { runOnStoryBranch } from "./integrity.ts";
@@ -32,7 +31,6 @@ const REVIEW_FILE = ".fx/review.yaml";
 const DIFF_FILE = ".fx/story.diff";
 const PROOFS_DIR = ".fx/proofs";
 const ATTEMPTS = 2;
-const MACOS_LIST = "scripts/macos-integration-tests.txt";
 
 const REPLAY_TIMEOUT_MS = 120_000;
 const OUTPUT_TAIL = 2000;
@@ -86,11 +84,6 @@ export async function replayOnReviewedTests(findings: readonly { readonly proof:
     await gitOk(["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", folder], replayTree);
     await removeInside(replayTree, folder);
     await gitOk(["checkout", green.sha, "--", folder], replayTree);
-    const list = await readTextInside(replayTree, MACOS_LIST);
-    if (list !== undefined) {
-      const present = new Set(await filesUnder(replayTree, "."));
-      await writeInside(replayTree, MACOS_LIST, replayMacosList(list, (entry) => present.has(entry)));
-    }
     await linkDependencies(root, replayTree);
     const real = await realpath(worktree);
     const paths = { story: [worktree, real].sort((a, b) => b.length - a.length), replay: [] as string[] };

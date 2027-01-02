@@ -1,3 +1,4 @@
+// needs-macos (not on CI): it runs the real Opengrep, which hosted CI does not install
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";

@@ -13,7 +13,7 @@ const CHECKER = join(repoRoot, "scripts", "preflight-check.ts");
 export const MACOS_SUMMARY = " Test Files  2 passed (2)\n      Tests  5 passed (5)\n";
 
 /** Only a file of src/ starts the security scan, which needs the pinned Opengrep; every other file of the fixture starts the other checks. */
-const TABLE = [
+export const SCOPE_TABLE = [
   "format: 1",
   "documents: []",
   "checks:",
@@ -85,7 +85,7 @@ export function preflightRepo(scripts: Files, mainFiles: Files, branchFiles: (ma
     {
       // Without a slash: the linked folder is a symbolic link, which `node_modules/` does not ignore.
       ".gitignore": "node_modules\n",
-      ".factory/check-scope.yaml": TABLE,
+      ".factory/check-scope.yaml": SCOPE_TABLE,
       ".factory/state/steps.jsonl": "",
       // At a ceiling of 1 the preflight gives its steps no number of test workers (REQ-086/S-2).
       ".factory/project.yaml": "format: 1\nscheduler:\n  max_parallel: 1\n",

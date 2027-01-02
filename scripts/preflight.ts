@@ -16,7 +16,7 @@ import type { StepRecord } from "../packages/kernel/src/story/steps.ts";
 import { scanRepository } from "./npx-check.ts";
 import { fullMacosDetail, NOT_NEEDED, skipAllowed, STEP_NAMES, testCounts, type StepStatus } from "./preflight-check.ts";
 import { findReliance, reducedRun, reliesLine, uncoveredTest, type ReducedRun, type Reliance } from "./request-reuse.ts";
-import { integrationTestFiles } from "./test-platform.ts";
+import { integrationTestFiles, macosTests } from "./test-platform.ts";
 
 /**
  * Runs the cheap checks on the committed head and prints one summary block on stdout (the output of each command goes to
@@ -438,9 +438,10 @@ class Checks {
 
   async flaky(platform: string): Promise<StepResult> {
     let tests = this.changed("AMR").filter((path) => path.endsWith(".test.ts"));
-    const listFile = join(this.root, "scripts", "macos-integration-tests.txt");
-    if (platform !== "darwin" && existsSync(listFile)) {
-      const macOnly = new Set(lines(readFileSync(listFile, "utf8")).filter((line) => !line.startsWith("#")).map((line) => line.trim()));
+    if (platform !== "darwin") {
+      const found = macosTests(this.root, "preflight");
+      if (found.faults.length > 0) return outcome("flaky", "fail", found.faults.join("; "));
+      const macOnly = new Set(found.tests);
       tests = tests.filter((path) => !macOnly.has(path));
     }
     if (tests.length === 0) return outcome("flaky", "skip", "no test file changed");

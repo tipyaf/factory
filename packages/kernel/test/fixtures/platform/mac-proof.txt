@@ -1,14 +1,7 @@
-# Integration test files that need macOS (one path per line, sorted, `#` starts a comment).
-#
-# This is the ONLY list. It is read by vitest.integration.linux.config.ts (leaves these files out) and
-# vitest.integration.macos.config.ts (runs these, and a few files that run on both platforms) and by scripts/check-platform-tests.ts (the guard run by `pnpm test:linux` and by the macOS job).
-# Why they need macOS: agents and sandboxed commands run only in the macOS sandbox (sandboxProblems in
-# packages/kernel/src/story/sandbox.ts refuses any other platform, SEC-089), fixtures live under /private/tmp, the
-# pinned Claude Code darwin-arm64 binary or /usr/bin/sandbox-exec is needed.
-# A new integration test that fails on Linux for such a reason goes here; the guard rejects a stale or unsorted entry.
-# ADR-0071 will move these files to the Linux box; the list then shrinks.
-# sast-rules-match.test.ts is here for another reason: it runs the real Opengrep, which hosted CI does not install (REQ-062: Linux x64 is not measured).
-# preflight-reuse.test.ts too: a preflight relies on a request check on macOS only.
+packages/core/test/integration/host/serve-sandbox.test.ts
+packages/core/test/integration/host/serve-stop.test.ts
+packages/core/test/integration/host/serve-stream.test.ts
+packages/core/test/integration/host/serve.test.ts
 packages/kernel/test/integration/box/box-guard-cli.test.ts
 packages/kernel/test/integration/cli/check-impacted.test.ts
 packages/kernel/test/integration/cli/design-validate.test.ts
@@ -55,6 +48,38 @@ packages/kernel/test/integration/gate/verifier-design.test.ts
 packages/kernel/test/integration/gate/verifier-request.test.ts
 packages/kernel/test/integration/gate/verifier.test.ts
 packages/kernel/test/integration/gate/verify-step.test.ts
+packages/kernel/test/integration/host/agent-sandbox-nested.test.ts
+packages/kernel/test/integration/host/agent-sandbox-reach.test.ts
+packages/kernel/test/integration/host/agent-sandbox-story-tests.test.ts
+packages/kernel/test/integration/host/agent-sandbox.test.ts
+packages/kernel/test/integration/host/box-hidden-path.test.ts
+packages/kernel/test/integration/host/box-install-linux.test.ts
+packages/kernel/test/integration/host/box-linux.test.ts
+packages/kernel/test/integration/host/box-recipe.test.ts
+packages/kernel/test/integration/host/command-sandbox-git.test.ts
+packages/kernel/test/integration/host/command-sandbox-hooks.test.ts
+packages/kernel/test/integration/host/command-sandbox-host-folder.test.ts
+packages/kernel/test/integration/host/command-sandbox-linux.test.ts
+packages/kernel/test/integration/host/command-sandbox-loop.test.ts
+packages/kernel/test/integration/host/command-sandbox-nested.test.ts
+packages/kernel/test/integration/host/command-sandbox-own-tests.test.ts
+packages/kernel/test/integration/host/command-sandbox-reach.test.ts
+packages/kernel/test/integration/host/command-sandbox-worktree-folder.test.ts
+packages/kernel/test/integration/host/egress-deny.test.ts
+packages/kernel/test/integration/host/linux-sandbox-probe.test.ts
+packages/kernel/test/integration/host/loop-host-tests.test.ts
+packages/kernel/test/integration/host/pretooluse-deny.test.ts
+packages/kernel/test/integration/host/pricing-check-probe.test.ts
+packages/kernel/test/integration/host/pull-review-replay.test.ts
+packages/kernel/test/integration/host/red-stop-hook.test.ts
+packages/kernel/test/integration/host/request-check-host-tests.test.ts
+packages/kernel/test/integration/host/request-check-install-store-link.test.ts
+packages/kernel/test/integration/host/request-check-install.test.ts
+packages/kernel/test/integration/host/request-check-sandbox.test.ts
+packages/kernel/test/integration/host/review-replay-escape.test.ts
+packages/kernel/test/integration/host/review-replay-sandbox.test.ts
+packages/kernel/test/integration/host/run-limits.test.ts
+packages/kernel/test/integration/host/story-tests-refused.test.ts
 packages/kernel/test/integration/host/typescript-7-mutation-dry-run.test.ts
 packages/kernel/test/integration/loop/check-memo.test.ts
 packages/kernel/test/integration/story/adopt-scope.test.ts
@@ -84,6 +109,7 @@ packages/kernel/test/integration/story/correct.test.ts
 packages/kernel/test/integration/story/cost-caps.test.ts
 packages/kernel/test/integration/story/design-validate.test.ts
 packages/kernel/test/integration/story/diagnosis.test.ts
+packages/kernel/test/integration/story/discard-copy.test.ts
 packages/kernel/test/integration/story/discard-reason.test.ts
 packages/kernel/test/integration/story/fix-budget-host.test.ts
 packages/kernel/test/integration/story/fix-budget.test.ts
@@ -180,3 +206,4 @@ packages/kernel/test/integration/toolchain/gate-canaries-sandbox.test.ts
 packages/kernel/test/integration/toolchain/gate-canaries.test.ts
 packages/kernel/test/integration/toolchain/test-runner.test.ts
 scripts/test/integration/preflight-reuse.test.ts
+scripts/test/integration/watch-run.test.ts

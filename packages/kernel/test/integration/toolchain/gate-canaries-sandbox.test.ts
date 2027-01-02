@@ -7,7 +7,7 @@ import { repoRoot, run } from "../../support/temp-workspace.ts";
 
 describe("REQ-038 the gate canary harness and the missing sandbox", () => {
   it("REQ-038/S-2 never skips a gate canary on macOS: ENGINE_SANDBOX_UNAVAILABLE is a failure there", async () => {
-    // This file is in scripts/macos-integration-tests.txt: it only runs on macOS, where a missing sandbox is a real failure.
+    // The text of this file holds a sign of `platform_tests`: it only runs on macOS, where a missing sandbox is a real failure.
     expect(process.platform).toBe("darwin");
     const tmp = await mkdtemp(join(tmpdir(), "fx-canary-test-"));
     try {

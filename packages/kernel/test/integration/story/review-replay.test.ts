@@ -1,3 +1,4 @@
+// needs-macos (fails on Linux): it starts the sandbox of the commands
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

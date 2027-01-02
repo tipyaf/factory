@@ -76,7 +76,12 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
   const kept = keptChecks(context.names.worktree);
   const reuse = checkReuse(kept, await checkIdentity(context));
   const checks = reuse.reused && kept !== undefined ? kept.checks : await runChecks(context);
-  const failed = (name: string): Problem[] => (checks.find((check) => check.name === name)?.ok === true ? [] : [problem("CHECK_FAILED", `${name} fails`, 1)]);
+  const failed = (name: string): Problem[] => {
+    const check = checks.find((entry) => entry.name === name);
+    if (check?.ok === true) return [];
+    const named = check?.names === undefined ? "" : `: ${check.names.join(", ")}`;
+    return [problem("CHECK_FAILED", `${name} fails${named}`, 1)];
+  };
   const steps = await readSteps(root);
   const baseline = redBaseline(steps, target);
   const red = baseline === undefined ? [problem("RED_MISSING", `${target} has no red step record`, 1)] : baseline.kind === "invalid" ? [baseline.problem] : [];

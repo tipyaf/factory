@@ -74,14 +74,32 @@ A list that the base does not have yet is a start: the command asks for no reaso
 
 Always code, whatever the table says: a program file, a link, an executable file, the table itself, and every file that steers an agent (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, `.claude/`, playbooks, `.factory/rules/`). No table, a table that cannot be read and a list of changes that cannot be read are code too: when in doubt, everything runs.
 
-The table has two parts.
+The table has three parts.
 
 - `documents`: a file, or a folder with a final `/`. The tests that read a document are found by the kernel: those that hold its name. An entry with `tests` gives its own list instead; use it where tests write invented files of the same name.
+- `platform_tests`, optional: the signs of the integration tests that need macOS (below). A document that such a test reads is code.
 - `checks`: the ids of the checks and what starts them. `always`; `code`, any code; `tests`, code or a document that a test reads; or a list of patterns. A code file that matches no pattern of the table starts every check that has a list. A check that the table does not name always runs.
 
 **A new check comes with its line in the table.** It covers the changed files only; a wider one needs a reason, which is that its fault can show in a file that did not change. The reasons of today's checks are in [the request](../../.factory/requests/REQ-067/request.md), "Perimeter of each check".
 
 A document that a test reads through a name built at run time is not seen. Name it in the table with its `tests`.
+
+### The integration tests that need macOS
+
+The kernel computes them from the texts of the head: the `*.test.*` files under `packages/` or `scripts/` with a `test` and an `integration` folder in their path. `platform_tests` gives four lists of texts:
+
+- `only`, required, not empty: texts that work on macOS alone;
+- `helpers`: functions that need macOS. An exported function of a `test/support/` folder that calls one, directly or through another, counts as one;
+- `split`: texts by which a test says that it handles both systems itself;
+- `mentions`, optional: texts that name a system, such as `process.platform`.
+
+A file with a text of `split` is for both systems. Else a file with a text of `only`, or a call of a helper, with type arguments or without, needs macOS. Else a file with a text of `mentions` is for both. Else it does not need macOS. A right line of a need (below) gives "needs macOS" also in a file with a text of `split` or `mentions`. The files for both run in both places: on Linux with the others, and on macOS beside the files that need it.
+
+A test that needs macOS for a reason that its text does not show says so in one line of comment of its own: `// needs-macos (<why>): <the reason, in words>`, where `<why>` is `fails on Linux` or `not on CI`. A test whose branch on the system is hidden, for example in a helper, says `its macOS part`: it is for both systems. A line is refused with another word, without a reason, twice in a file, or when the signs already say that the file needs macOS; `its macOS part` also when the text already shows both systems. A comment that looks like the line and is not read as it is refused too, so that a slip never leaves a file out in silence: one that starts with the name or a near spelling of it (`needs macOS`, `needs-macOS`), or that holds one of the three words in brackets. Nobody reads the line in a `test/support/` file, so it is refused there, and so is a comment that looks like it.
+
+A refused line, or signs that show no test that needs macOS, make the change code and every check runs. A project without `platform_tests` has no such test.
+
+The commands and scripts of this repository that run the tests of one system ask the same computation each time (`scripts/test-platform.ts`): there is no list to keep. The macOS configuration names no file: it takes the files that need macOS, the files for both, and the files at the top of the `host/` folders. The Linux and macOS configurations of Vitest fail before any test on a refused line, on missing signs or on signs that find nothing; so does `scripts/check-platform-tests.ts`, which also prints the files that need macOS with `--list`. Off macOS, the step `flaky` of the preflight leaves these files out, and fails on a refused line or on signs that find nothing.
 
 Who follows the table:
 

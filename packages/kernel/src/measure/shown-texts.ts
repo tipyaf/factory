@@ -64,7 +64,7 @@ const KEY_HEADER = /BEGIN[A-Z0-9]{0,40}PRIVATEKEY/;
  * Whether the scan finds a secret in the text: as it is, without the characters that a reader does not see, on one line, and
  * without any blank, each with or without the rest of the escape sequences. Any of them can cut a secret in two.
  */
-function holdsSecret(text: string, rules: SecretRules): boolean {
+export function holdsSecret(text: string, rules: SecretRules): boolean {
   const found = (form: string): readonly string[] => findSecrets([{ name: "reason", file: false, line: 1, text: form }], rules).map(({ detector }) => detector);
   return [text, stripVTControlCharacters(text)].some((form) => {
     const line = unwrapped(form);
@@ -76,7 +76,7 @@ function holdsSecret(text: string, rules: SecretRules): boolean {
 }
 
 /** The text on one short line. The whole of it is scanned before it is cut, and one that holds a secret is not shown at all. */
-function shownText(text: string, rules: SecretRules): string {
+export function shownText(text: string, rules: SecretRules): string {
   if (holdsSecret(text, rules)) return "[not shown: it holds a secret]";
   const visible = stripVTControlCharacters(text).replace(INVISIBLE, (character) => (/\s/.test(character) ? " " : ""));
   return oneLine(withoutFolders(visible));

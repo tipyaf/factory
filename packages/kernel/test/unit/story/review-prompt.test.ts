@@ -78,7 +78,7 @@ describe("REQ-011/S-3 the review prompt", () => {
       expect(shown([path, other]), path).toEqual([other]);
     }
     // What the agents or the kernel obey is a source, whatever its extension.
-    for (const path of ["packages/demo/playbooks/developer.md", "packages/demo/playbooks/prompts/green.md", ".factory/rules/TST-001.md", ".factory/project.yaml", "CLAUDE.md", "scripts/macos-integration-tests.txt"]) expect(shown(["CHANGELOG.md", path]), path).toEqual([path]);
+    for (const path of ["packages/demo/playbooks/developer.md", "packages/demo/playbooks/prompts/green.md", ".factory/rules/TST-001.md", ".factory/project.yaml", "CLAUDE.md", ".factory/check-scope.yaml"]) expect(shown(["CHANGELOG.md", path]), path).toEqual([path]);
     expect(shown([other, "packages/demo/playbooks/developer.md"])).toEqual(["packages/demo/playbooks/developer.md"]);
   });
 

@@ -70,7 +70,10 @@ checks:
     starts: tests
   - ids: [build]
     starts: [a/b.ts, src/, '**/package.json', '**/*.test.ts']
-platform_tests: scripts/platform-list.txt
+platform_tests:
+  only: [mac-tool, /mac/tmp]
+  helpers: [openMac]
+  split: ['runIf(process.platform']
 `;
 
 /** `TABLE` with one part replaced; the part must be there. */
@@ -118,7 +121,7 @@ describe("REQ-067/S-1 parseScopeTable", () => {
           { ids: ["unit"], starts: "tests" },
           { ids: ["build"], starts: ["a/b.ts", "src/", "**/package.json", "**/*.test.ts"] },
         ],
-        platformTests: "scripts/platform-list.txt",
+        platformTests: { only: ["mac-tool", "/mac/tmp"], helpers: ["openMac"], split: ["runIf(process.platform"] },
       },
     });
   });
@@ -278,10 +281,11 @@ describe("REQ-067/S-1 the kind of a file", () => {
 });
 
 const UNIQUE_TEST = "pkg/test/unit/unique.test.ts";
-const BOTH_TEST = "pkg/test/unit/both.test.ts";
+/** An integration test that holds a sign of `PLATFORM_SIGNS`. */
+const BOTH_TEST = "packages/pkg/test/integration/both.test.ts";
 const ALONE_TEST = "pkg/src/alone.test.ts";
 const HELPER = "pkg/test/support/helper.ts";
-const PLATFORM_LIST = "scripts/platform-list.txt";
+const PLATFORM_SIGNS = "{ only: [mac-tool] }";
 
 const TREE: readonly TreeFile[] = [
   plain("docs/guide-a.md"),
@@ -291,16 +295,15 @@ const TREE: readonly TreeFile[] = [
   plain("guide-r.md"),
   plain("docs/guide-r.md"),
   plain(UNIQUE_TEST, 'read("docs/guide-a.md");\nread("guide-r.md");\n'),
-  plain(BOTH_TEST, 'join("docs", "alpha", "guide-b.md");\n'),
+  plain(BOTH_TEST, 'join("docs", "alpha", "guide-b.md");\nrun("mac-tool");\n'),
   // It holds the first folder of the two documents, not the last one.
   plain(ALONE_TEST, 'find("docs", "guide-b.md");\n'),
   plain(HELPER, 'export const page = "guide-c.md";\n'),
   plain("pkg/src/reader.ts", 'export const page = "docs/guide-a.md";\n'),
-  plain(PLATFORM_LIST, `# ${UNIQUE_TEST}\n\n${BOTH_TEST}\n`),
 ];
 
 /** A table with these lines under `documents`. */
-function documentsTable(lines: readonly string[], platform = PLATFORM_LIST): string {
+function documentsTable(lines: readonly string[], platform = PLATFORM_SIGNS): string {
   return ["format: 1", "documents:", ...lines.map((line) => `  - ${line}`), "checks:", "  - ids: [unit]", "    starts: tests", `platform_tests: ${platform}`, ""].join("\n");
 }
 
@@ -342,15 +345,110 @@ describe("REQ-067/S-1 the tests that read a document", () => {
   it("REQ-067/S-1/AC-3 makes code of a document whose tests cannot run here", () => {
     const cases: readonly (readonly [table: string, path: string])[] = [
       [documentsTable(["{ path: docs/, tests: [pkg/test/unit/gone.test.ts] }"]), "docs/guide-a.md"],
-      // The platform list holds the test, computed or listed by the entry.
+      // The test needs macOS, whether it is computed or listed by the entry.
       [documentsTable(["path: docs/"]), "docs/alpha/guide-b.md"],
       [documentsTable([`{ path: docs/, tests: [${BOTH_TEST}] }`]), "docs/guide-a.md"],
-      [documentsTable(["path: docs/"], "scripts/absent-list.txt"), "docs/guide-a.md"],
+      [documentsTable(["path: docs/"], "{ only: [absent-tool] }"), "docs/guide-a.md"],
     ];
     for (const [table, path] of cases) {
       const scope = scopeOf(table, [path], TREE);
       expect([scope.kind, kindOf(scope, path)], table).toEqual(["code", "code"]);
       expect(whyOf(scope, path), table).not.toBe("");
+    }
+  });
+});
+
+const PLATFORM_DOC = "docs/guide-a.md";
+const READER = "packages/kernel/test/integration/reader.test.ts";
+const OTHER = "packages/kernel/test/integration/other.test.ts";
+const ALL_SIGNS = "{ only: [mac-tool], helpers: [openMac], split: ['runIf(process.platform'] }";
+const PLATFORM_CHECKS = ["secrets", "typecheck", "unit", "docs", "sources"];
+
+/** The scope of a change of `PLATFORM_DOC`, which `READER` reads, with this value of `platform_tests` and these texts of the two tests. */
+function platformScope(platform: string | undefined, readerText: string, otherText: string): Scope {
+  const lines = [
+    "format: 1",
+    "documents:",
+    "  - path: docs/",
+    "checks:",
+    "  - { ids: [secrets], starts: always }",
+    "  - { ids: [typecheck], starts: code }",
+    "  - { ids: [unit], starts: tests }",
+    // The document matches the first list, so that only a doubt starts the second one.
+    "  - { ids: [docs], starts: [docs/] }",
+    "  - { ids: [sources], starts: [src/] }",
+    ...(platform === undefined ? [] : [`platform_tests: ${platform}`]),
+    "",
+  ];
+  const files = [plain(PLATFORM_DOC), plain(READER, `read("guide-a.md");\n${readerText}\n`), plain(OTHER, `${otherText}\n`)];
+  return scopeOf(lines.join("\n"), [PLATFORM_DOC], files);
+}
+
+/** Every reason that the scope gives. */
+function reasons(scope: Scope): string {
+  return [scope.why, ...scope.files.map((file) => file.why), ...scope.checks.map((check) => check.why)].join("\n");
+}
+
+describe("REQ-095/S-1 the tests that need macOS, in the scope of a change", () => {
+  it("REQ-095/S-1/AC-3 makes code of a document only when the test that reads it needs macOS", () => {
+    const needed = platformScope(ALL_SIGNS, 'run("mac-tool");', "");
+    expect.soft([needed.kind, kindOf(needed, PLATFORM_DOC)]).toEqual(["code", "code"]);
+
+    const documents: readonly (readonly [name: string, scope: Scope])[] = [
+      ["another test needs macOS", platformScope(ALL_SIGNS, "", "await openMac();")],
+      ["only alone", platformScope("{ only: [mac-tool] }", "", 'run("mac-tool");')],
+      ["no platform_tests", platformScope(undefined, "", 'run("mac-tool");')],
+    ];
+    for (const [name, scope] of documents) {
+      expect.soft([scope.kind, scope.tests, started(scope)], name).toEqual(["tested-document", [READER], ["secrets", "unit", "docs"]]);
+    }
+  });
+
+  it("REQ-095/S-1/AC-3 runs every check on a refused line, on signs that find nothing and on a table that is not valid", () => {
+    const line = (why: string, reason: string): string => `// needs-macos (${why}): ${reason}`;
+    const refused = platformScope(ALL_SIGNS, "await openMac();", line("fails on Linux", ""));
+    const refusedElsewhere = platformScope(ALL_SIGNS, "", `run("mac-tool");\n${line("not on CI", "it is slow")}`);
+    const nothing = platformScope(ALL_SIGNS, "", line("fails on Linux", "it runs agents"));
+    const doubts: readonly (readonly [name: string, scope: Scope, reason: string])[] = [
+      ["a line without a reason", refused, OTHER],
+      ["a line beside a sign", refusedElsewhere, OTHER],
+      ["signs that find nothing", nothing, "find nothing"],
+    ];
+    for (const [name, scope, reason] of doubts) {
+      expect.soft([scope.kind, started(scope)], name).toEqual(["code", PLATFORM_CHECKS]);
+      expect.soft(reasons(scope), name).toContain(reason);
+    }
+
+    const notValid = [
+      "scripts/platform-list.txt",
+      "{}",
+      "{ only: [] }",
+      "{ only: [mac-tool], helpers: openMac }",
+      "{ only: [mac-tool], split: 'runIf(process.platform' }",
+    ];
+    for (const platform of notValid) {
+      const scope = platformScope(platform, "", 'run("mac-tool");');
+      // No check of such a table is known, so each one that is asked for runs.
+      expect.soft([scope.kind, scopeCheck(scope, "sources").run, scopeCheck(scope, "unit").run], platform).toEqual(["code", true, true]);
+      expect.soft(reasons(scope), platform).toMatch(/\bvalid\b.*check-scope\.yaml|check-scope\.yaml.*\bvalid\b/);
+      expect.soft(refusal(tableWith(TABLE.slice(TABLE.indexOf("platform_tests:")), `platform_tests: ${platform}\n`)), platform).toEqual(["SCOPE_TABLE_INVALID"]);
+    }
+  });
+});
+
+describe("REQ-095/S-3 the texts that name a system, in the table", () => {
+  it("REQ-095/S-3/AC-3 runs every check when `mentions` is a text, and keeps the tested document when it is a list", () => {
+    const scopeWith = (mentions: string, readerText: string): Scope => platformScope(`{ only: [mac-tool], mentions: ${mentions} }`, readerText, 'run("mac-tool");');
+
+    const wrong = scopeWith("process.platform", "");
+    expect.soft(wrong.kind).toBe("code");
+    // No check of such a table is known, so each one that is asked for runs.
+    for (const id of PLATFORM_CHECKS) expect.soft(scopeCheck(wrong, id).run, id).toBe(true);
+
+    // A document that a test for both systems reads stays a tested document.
+    for (const readerText of ["", "const system = process.platform;"]) {
+      const right = scopeWith("[process.platform]", readerText);
+      expect.soft([right.kind, right.tests, started(right)], readerText).toEqual(["tested-document", [READER], ["secrets", "unit", "docs"]]);
     }
   });
 });

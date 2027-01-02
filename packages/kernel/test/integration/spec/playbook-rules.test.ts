@@ -24,7 +24,7 @@ describe("REQ-043/S-6 the playbooks state the platform, fix-round and canary rul
       "run the linter and the type check on the test files you wrote",
       "write a canary test that tries to get past it",
       "Write a fixed temp path",
-      "scripts/macos-integration-tests.txt",
+      "// needs-macos (",
     ]) {
       expect(testAuthor, term).toContain(term);
     }
@@ -47,7 +47,10 @@ describe("REQ-043/S-6 the playbooks state the platform, fix-round and canary rul
     expect(steps).toContain("write a canary test that tries to get past it");
     const never = section(testAuthor, "Never");
     expect(never).toContain("Write a fixed temp path");
-    expect(never).toContain("scripts/macos-integration-tests.txt");
+    expect(never).toContain("// needs-macos (");
+    for (const word of ["`fails on Linux`", "`not on CI`", "`its macOS part`"]) {
+      expect(never, word).toContain(word);
+    }
     const reviewerSteps = section(await readFile(join(PLAYBOOKS, "reviewer.md"), "utf8"), "Steps");
     expect(reviewerSteps).toContain("a protection without one is a finding");
     expect(reviewerSteps).toContain("docs/kernel/attack-checklist.md");
