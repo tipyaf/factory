@@ -44,8 +44,8 @@ describe("REQ-095/S-1 the replay of the proofs of a review leaves the macOS list
   });
 });
 
-describe("REQ-049/S-4 a proof replay drops the macOS list entries of tests the replay tree does not hold", () => {
-  it("REQ-049/S-4/AC-2 a list committed as a link to a story worktree file does not rewrite that file", async () => {
+describe("REQ-049/S-4 a proof replay writes neither the macOS list nor what a link of it points to", () => {
+  it("REQ-049/S-4/AC-1 a list committed as a link to a story worktree file does not rewrite that file", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await greenDone(repo);
       await replayThroughLink(repo, worktree, join(worktree, MATH_FILE));
@@ -55,7 +55,7 @@ describe("REQ-049/S-4 a proof replay drops the macOS list entries of tests the r
     });
   });
 
-  it("REQ-049/S-4/AC-2 a list committed as a link to a file outside both trees does not truncate that file", async () => {
+  it("REQ-049/S-4/AC-1 a list committed as a link to a file outside both trees does not truncate that file", async () => {
     const outside = await mkdtemp(join(tmpdir(), "replay-list-victim-"));
     try {
       const victim = join(outside, "victim.txt");
