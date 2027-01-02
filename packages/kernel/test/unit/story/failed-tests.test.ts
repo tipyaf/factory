@@ -69,6 +69,18 @@ describe("REQ-095/S-4 the names of the tests that failed", () => {
     expect(long.slice(long.indexOf('"') + 1, -1)).toHaveLength(300);
     expect(long).not.toMatch(/[\p{Cc}\p{Cf}]/u);
     expect(long).not.toContain("[31m");
+
+    // A relative path is shown whole, whatever its folders are called; only an absolute one keeps just its file name.
+    const relative = ["test/__tests__/unit/a.test.ts", "test/unit/__tests__/story/deep/b.test.ts", "test/c++/unit/deep/c.test.ts", "test/d$/unit/deep/d.test.ts"];
+    const paths = [...relative, "/home/ada/project/test/e.test.ts"];
+    expect.soft(names(paths.map((file) => failing(file, "halves")))).toEqual([...relative, "e.test.ts"].map((file) => `${file} "halves"`));
+
+    // The first row that still has a text once it is shown.
+    for (const unseen of ["\u001b[31m", "\u200b"]) {
+      const [row = ""] = names([{ file: A, loadError: `${unseen}\nError: boom\u001b[39m\nat a.ts`, tests: [] }]);
+      expect.soft(row, JSON.stringify(unseen)).toContain("Error: boom");
+      expect.soft(row, JSON.stringify(unseen)).not.toContain("at a.ts");
+    }
   });
 
   it("REQ-095/S-4/AC-1 names ten of 17 failed tests and says that 7 more failed", () => {
@@ -178,6 +190,16 @@ describe("REQ-095/S-4 a check refused without a failed test", () => {
     expect(lines.some((line) => /\bintegration\b.*\b3\b/.test(line))).toBe(true);
     expect(lines.some((line) => line.includes(B))).toBe(true);
     for (const text of ["late rejection", "cache.ts"]) expect(lines.join("\n")).not.toContain(text);
+
+    // Neither a long path nor one that holds a secret takes the command and its exit code away.
+    const long = `packages/kernel/test/unit/${"long-folder-name/".repeat(11)}a.test.ts`;
+    for (const [file, shown] of [[long, long], [`packages/kernel/test/${GITHUB_SECRET}.test.ts`, HIDDEN]] as const) {
+      const run: RunnerRun = { name: "integration", code: 7, output: "late rejection", files: undefined };
+      const text = names([], testRunProblems({ files: [file], results: [], runs: [run], impacted: true })).join("\n");
+      expect.soft(text).toContain(shown);
+      expect.soft(text).toMatch(/\bintegration\b.*\b7\b/);
+      for (const hidden of ["late rejection", START, END]) expect.soft(text).not.toContain(hidden);
+    }
   });
 
   it("REQ-095/S-4/AC-6 gives nothing for a run without any failure or problem", () => {
