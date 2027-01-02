@@ -23,6 +23,11 @@ describe("red gate lint on the story's test files", () => {
     expect(redLintProblems([...unresolved.map((text) => message(text)), ...outside], TEST_DIR, [])).toEqual([]);
   });
 
+  it("another rule whose message quotes an unresolved type or `any` is reported (PR 292, R1-1)", () => {
+    const quotes = ["Do not write 'error typed'.", "Title `any` is used twice."].map((text) => ({ ...message(text), rule: "vitest/valid-title" }));
+    expect(redLintProblems(quotes, TEST_DIR, [FILE])).toHaveLength(2);
+  });
+
   it("REQ-017/S-1/AC-2 leaves out `any` messages only in test files importing a file that does not exist yet", () => {
     const other = "packages/kernel/test/unit/other.test.ts";
     const anyMessages = [message("Unsafe return of a value of type `any`."), { ...message("Unsafe call."), rule: "@typescript-eslint/no-unsafe-call" }];

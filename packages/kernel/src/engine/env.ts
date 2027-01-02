@@ -15,6 +15,7 @@ const PROOF_VARIABLES = [
   "CI", // tools switch to non-interactive output, as in CI
   "GIT_CONFIG_GLOBAL", // the sandbox's git configuration, kept by proof commands run inside it
   "XDG_CONFIG_HOME", // where git and pnpm look for their user configuration
+  "VITEST_MAX_WORKERS", // the test workers: the person's value, or the kernel's share of the cores
 ];
 
 /** Locale categories (`LC_ALL`, `LC_CTYPE`…), kept with LANG. */

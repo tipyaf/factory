@@ -2,6 +2,7 @@ import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { fstatSync, readSync } from "node:fs";
 import { parsePsLine } from "../story/schedule-ps.ts";
 import type { Child, ChildExit, Ports } from "../story/schedule-stop.ts";
+import { readMachineFacts } from "./machine-facts.ts";
 
 const KEPT_CHARACTERS = 4096;
 const TAIL_BYTES = 65_536;
@@ -53,8 +54,8 @@ function lastCharacters(kept: string, chunk: string): string {
   return `${kept}${chunk.split("").filter(printable).join("")}`.slice(-KEPT_CHARACTERS);
 }
 
-/** The last characters of the file behind a descriptor. */
-function tailOf(fd: number): string {
+/** The last characters of the file behind a descriptor, whose own position does not move. */
+export function tailOf(fd: number): string {
   const { size } = fstatSync(fd);
   const buffer = Buffer.alloc(Math.min(size, TAIL_BYTES));
   const read = readSync(fd, buffer, 0, buffer.length, size - buffer.length);
@@ -96,6 +97,7 @@ function spawnReal(entry: Ports["entry"], input: Parameters<Ports["spawn"]>[0]):
 export function realPorts(entry: Ports["entry"]): Ports {
   return {
     now: () => Date.now(),
+    machine: readMachineFacts,
     sleep: (ms) =>
       new Promise<void>((settle) => {
         setTimeout(settle, ms);

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { maskSecrets, type SecretRules } from "../check/secrets.ts";
@@ -14,11 +14,12 @@ import { loadSecretRules } from "../state/secret-rules.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { readCostCaps } from "../story/config.ts";
+import { readCostCaps, readSchedulerConfig } from "../story/config.ts";
 import { bandOf, type ContextConfig } from "../story/context-config.ts";
 import { contextDecision, type ContextAlert } from "../story/context-handoff.ts";
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, ContextStop } from "./engine.ts";
+import { withTestWorkers } from "../story/test-workers.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { hooksDirOf, worktreeFolderProblem } from "../git/git.ts";
 import { worktreeProtectedPaths } from "../story/worktree-git.ts";
@@ -258,7 +259,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   if (rawProblems.length > 0) return { ok: false, problems: rawProblems };
   const masked = await maskedInput(input, secrets.rules, readLoopConfig(projectText).level);
   const protectedPaths = worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [];
-  const invocation = buildInvocation({ ...masked, stopHook, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths, bin, readablePaths: readable, hiddenPaths: kind === "container" ? [CONTAINER_KERNEL_FOLDER] : hidden, tempDir, env: process.env, platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
+  const invocation = buildInvocation({ ...masked, stopHook, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths, bin, readablePaths: readable, hiddenPaths: kind === "container" ? [CONTAINER_KERNEL_FOLDER] : hidden, tempDir, env: withTestWorkers(process.env, readSchedulerConfig(projectText).maxParallel, availableParallelism()), platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
   const live = input.context === undefined ? null : new ContextWatch(input.context, input.restarts ?? 0);
   const lines: string[] = [];
   const onLine = (line: string): boolean => {

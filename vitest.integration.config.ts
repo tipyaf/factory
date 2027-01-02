@@ -18,6 +18,9 @@ writeFileSync(riskFile, `${JSON.stringify({ format: 1, accepted_at: new Date().t
 chmodSync(riskFile, 0o600);
 process.env["FX_BOX_RISK_FILE"] = riskFile;
 
+// A test that runs `fx` or the preflight never waits for the turn of the machine, which its own check may hold (REQ-086/S-1).
+process.env["FX_MACHINE"] = "skip";
+
 /** Integration tests: file system, git, child processes, the CLI entry point (TST-004). */
 export default defineConfig({
   test: {

@@ -152,8 +152,8 @@ function deviations(plan: SchedulePlan): { request: string; reason: string; ahea
   return plan.deviations.map((item) => ({ request: item.request, reason: item.reason, ahead: item.ahead }));
 }
 
-/** AC-1's first input: ten requests, one of each kind that is not eligible, and REQ-009 ready. */
-function notEligible(): SchedulePlan {
+/** AC-1's first input: ten requests, one of each kind that is not eligible, and REQ-009 ready; REQ-007 is ready too without its pause. */
+function notEligible(pause: Partial<WorldRequest> = { pausedUntil: UNTIL }): SchedulePlan {
   return tick({
     ceiling: 4,
     after: { "REQ-008": ["REQ-004"], "REQ-009": ["REQ-001"] },
@@ -164,7 +164,7 @@ function notEligible(): SchedulePlan {
       ready("REQ-004", "build", { blocked: "build failed", inFlight: true }),
       waiting("REQ-005", "specs", { kind: "failed", stage: "specs", target: "REQ-005/S-1" }),
       waiting("REQ-006", null, { kind: "merge" }),
-      ready("REQ-007", "build", { pausedUntil: UNTIL }),
+      ready("REQ-007", "build", pause),
       ready("REQ-008", "build"),
       ready("REQ-009", "build"),
       ready("REQ-010", "build", { ignored: true }),
@@ -185,23 +185,24 @@ describe("planTick", () => {
     expect(said(plan, "REQ-006")).toEqual(["merge"]);
     expect(said(plan, "REQ-007")).toEqual([`paused ${UNTIL}`]);
     expect(said(plan, "REQ-008")).toEqual(["after REQ-004 (blocked)"]);
-    for (const id of ["REQ-002", "REQ-003", "REQ-004", "REQ-005", "REQ-006", "REQ-007", "REQ-008"]) expect(decision(plan, id), id).toBe("wait");
-    expect(decision(plan, "REQ-009")).toBe("start");
-    expect(said(plan, "REQ-009")).toEqual([]);
+    // REQ-086/S-2: the pause of REQ-007 holds the start of every other request.
+    expect(said(plan, "REQ-009")).toEqual([`quota until ${UNTIL}`]);
+    for (const id of ["REQ-002", "REQ-003", "REQ-004", "REQ-005", "REQ-006", "REQ-007", "REQ-008", "REQ-009"]) expect(decision(plan, id), id).toBe("wait");
     expect(decision(plan, "REQ-010")).toBe("ignored");
     expect(said(plan, "REQ-010")).toEqual(["no-records"]);
     expect(entryOf(plan, "REQ-001").stage ?? null).toBeNull();
     expect(entryOf(plan, "REQ-010").stage ?? null).toBeNull();
-    expect(plan.start).toEqual([unitOf("REQ-009", "build")]);
+    expect(plan.start).toEqual([]);
     expect(plan.delivered).toEqual(["REQ-001"]);
     expect(plan.ignored).toEqual(["REQ-010"]);
   });
 
   it("REQ-033/S-8/AC-1 records a deviation only for the requests that were eligible and passed over", () => {
-    expect(deviations(notEligible())).toEqual([
-      { request: "REQ-007", reason: `paused ${UNTIL}`, ahead: "REQ-009" },
-      { request: "REQ-008", reason: "after REQ-004 (blocked)", ahead: "REQ-009" },
-    ]);
+    const plan = notEligible({});
+    expect(plan.start).toEqual([unitOf("REQ-007", "build"), unitOf("REQ-009", "build")]);
+    expect(deviations(plan)).toEqual([{ request: "REQ-008", reason: "after REQ-004 (blocked)", ahead: "REQ-009" }]);
+    // REQ-086/S-2: nothing starts beside a pause, so nothing is passed over.
+    expect(deviations(notEligible())).toEqual([]);
   });
 
   it("REQ-033/S-8/AC-1 a pull request unit waits for --open-pr", () => {

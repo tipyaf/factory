@@ -12,7 +12,9 @@ export interface TestFileResult {
   readonly loadError?: string;
   /** Set when the report gives the file as failed although none of its tests failed. */
   readonly fileError?: string;
-  readonly tests: readonly { readonly title: string; readonly status: string }[];
+  /** Set when a hook of the file ran out of time and neither field above holds the message. */
+  readonly fileTimeout?: string;
+  readonly tests: readonly { readonly title: string; readonly status: string; readonly failureMessages?: readonly string[] }[];
 }
 
 export interface RedCheck {
@@ -32,6 +34,35 @@ export interface RedCheck {
   readonly budget?: number;
   /** The test files given to the runners, relative to the worktree, the runners whose report could not be read and the others. */
   readonly testRun?: { readonly files: readonly string[]; readonly unreadable: readonly string[]; readonly runs?: readonly RunnerRun[] };
+}
+
+/**
+ * The error that Vitest 5 raises for a test, or a hook of it, that exceeds its time limit: the message starts with the
+ * class of the error. An assertion, a label or a thrown error that quotes the text starts with another class. Only the
+ * error of `aroundEach` has no class of its own, so its whole sentence must be there. A limit can be a fraction.
+ */
+const TEST_TIMEOUT = /^(?:(?:TestTimeoutError: Test|HookTimeoutError: Hook) timed out in \d+(?:\.\d+)?ms|Error: The (?:setup|teardown) phase of "aroundEach" hook timed out after \d+(?:\.\d+)?ms\.(?:\n|$))/;
+
+/** The whole message that Vitest gives a file whose hook exceeded its time limit: it has no class, so nothing may stand around it. */
+const FILE_TIMEOUT = /^(?:Hook timed out in \d+(?:\.\d+)?ms[^\n]*\.\nIf this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout"|The (?:setup|teardown) phase of "aroundAll" hook timed out after \d+(?:\.\d+)?ms)\.$/;
+
+/** Whether a file's own message says that it ran out of time (REQ-086/S-3). Pure. */
+export function fileRanOutOfTime(result: Pick<TestFileResult, "loadError" | "fileError" | "fileTimeout">): boolean {
+  return [result.loadError, result.fileError, result.fileTimeout].some((message) => message !== undefined && FILE_TIMEOUT.test(message));
+}
+
+function testRanOutOfTime(test: TestFileResult["tests"][number]): boolean {
+  // A test that passed at a retry keeps the message of its first try.
+  return test.status === "failed" && test.failureMessages?.some((message) => TEST_TIMEOUT.test(message)) === true;
+}
+
+/** Whether the gate is worth a second run before any agent run: time-outs are its only problems (REQ-086/S-3). Pure. */
+export function onlyTimeouts(problems: readonly Problem[]): boolean {
+  return problems.length > 0 && problems.every((item) => item.code === "RED_TEST_TIMEOUT");
+}
+
+function timeoutProblem(file: string, what: string): Problem {
+  return { ...problem("RED_TEST_TIMEOUT", `${what} ran out of time: it counts neither as failing nor as passing`, 1), path: file };
 }
 
 function escape(text: string): string {
@@ -61,7 +92,7 @@ export function storyTestFiles(input: { readonly naming: readonly string[]; read
 
 /** The worktree path of a module the load error says is missing, if that is the error. */
 export function missingModule(message: string, file: string): string | undefined {
-  const spec = /Cannot find module '([^']+)'/.exec(message)?.[1];
+  const spec = /^Cannot find module '([^']+)'/.exec(message)?.[1];
   if (spec === undefined || !spec.startsWith(".")) return undefined;
   return normalize(join(dirname(file), spec));
 }
@@ -105,11 +136,20 @@ export function checkRed(check: RedCheck): Problem[] {
   if (silent !== undefined) problems.push(problem("RED_NO_RESULT", silent, 1));
   if (testsOnly && check.testRun !== undefined) {
     const { files, runs = [] } = check.testRun;
-    // RED_NO_RESULT already covers a file with no result
-    problems.push(...testRunProblems({ files, results: check.results, runs, impacted: false }).filter((item) => item.code !== "TEST_FILE_NO_RESULT"));
+    const late = new Set(check.results.filter(fileRanOutOfTime).map((result) => result.file));
+    // RED_NO_RESULT already covers a file with no result, RED_TEST_TIMEOUT a file that ran out of time
+    problems.push(
+      ...testRunProblems({ files, results: check.results, runs, impacted: false }).filter(
+        (item) => item.code !== "TEST_FILE_NO_RESULT" && !(item.code === "TEST_FILE_FAILED" && item.path !== undefined && late.has(item.path)),
+      ),
+    );
   }
   let failing = 0;
   for (const result of check.results) {
+    if (fileRanOutOfTime(result)) {
+      problems.push(timeoutProblem(result.file, result.file));
+      continue;
+    }
     if (result.loadError !== undefined) {
       const missing = missingModule(result.loadError, result.file);
       if (!testsOnly && missing !== undefined && check.predictedFiles.includes(missing)) {
@@ -121,22 +161,31 @@ export function checkRed(check: RedCheck): Problem[] {
       continue;
     }
     for (const test of result.tests) {
+      const judged = testsOnly || check.criteria.some((criterion) => titleNamesCriterion(test.title, criterion));
+      if (judged && testRanOutOfTime(test)) {
+        problems.push(timeoutProblem(result.file, `${result.file}: "${test.title}"`));
+        continue;
+      }
       if (testsOnly) {
         if (test.status !== "passed") problems.push({ ...problem("RED_TEST_FAILING", `${result.file}: "${test.title}" does not pass on the current code (${test.status})`, 1), path: result.file });
         continue;
       }
-      if (!check.criteria.some((criterion) => titleNamesCriterion(test.title, criterion))) continue;
+      if (!judged) continue;
       if (test.status === "failed") failing += 1;
       if (test.status === "passed") {
         problems.push({ ...problem("RED_NOT_FAILING", `${result.file}: "${test.title}" passes before any code is written`, 1), path: result.file });
       }
     }
   }
-  if (!testsOnly && silent === undefined && failing === 0 && check.results.length > 0 && !problems.some((item) => item.code === "RED_NOT_FAILING" || item.code === "RED_LOAD_ERROR")) {
-    problems.push(problem("RED_NOT_FAILING", "no story test fails", 1));
+  if (!testsOnly && silent === undefined && failing === 0 && check.results.length > 0 && !problems.some((item) => item.code === "RED_NOT_FAILING" || item.code === "RED_LOAD_ERROR" || item.code === "RED_TEST_TIMEOUT")) {
+    const files = check.results.flatMap(({ file, fileError }) => (fileError === undefined ? [] : [`; ${file} failed: ${fileError.split("\n")[0] ?? ""}`]));
+    problems.push(problem("RED_NOT_FAILING", `no story test fails${files.join("")}`, 1));
   }
   return problems;
 }
+
+/** The rules that judge types: the message of another rule can quote the texts below. A project that gives the plugin another name gets these messages as problems. */
+const TYPE_RULES = "@typescript-eslint/";
 
 /** One linter message, its file relative to the worktree. */
 export interface LintMessage {
@@ -205,7 +254,7 @@ export function relativeImports(file: string, source: string): string[] {
  */
 export function redLintProblems(messages: readonly LintMessage[], testDir: string, missing: readonly string[]): Problem[] {
   return messages
-    .filter((item) => isUnder(item.file, testDir) && !UNRESOLVED_TYPE.test(item.message))
-    .filter((item) => !(missing.includes(item.file) && (ANY_TYPE.test(item.message) || item.rule.startsWith("@typescript-eslint/no-unsafe-"))))
+    .filter((item) => isUnder(item.file, testDir) && !(item.rule.startsWith(TYPE_RULES) && UNRESOLVED_TYPE.test(item.message)))
+    .filter((item) => !(missing.includes(item.file) && item.rule.startsWith(TYPE_RULES) && (ANY_TYPE.test(item.message) || item.rule.startsWith(`${TYPE_RULES}no-unsafe-`))))
     .map((item) => ({ ...problem("RED_LINT", `${item.file}:${String(item.line)} ${item.rule}: ${item.message}`, 1), path: item.file }));
 }

@@ -380,7 +380,11 @@ The files that `fx schedule` reads and writes (REQ-033).
 
 `.factory/backlog.yaml` is written by hand and holds `format: 1`, `order` (the request IDs in the rank the person wants, first first) and `after` (a map from a request ID to the request IDs that must be delivered before it starts). An unknown ID, a duplicate in `order`, a cycle in `after` or an unsupported `format` is a problem and the scheduler starts nothing.
 
-The key `scheduler.max_parallel` of `.factory/project.yaml` is the ceiling of units that run at once; it defaults to 1.
+The key `scheduler.max_parallel` of `.factory/project.yaml` is the ceiling of units that run at once, an integer from 1 to 8; it defaults to 8, and is 1 when the value is invalid (REQ-086).
+
+Below the ceiling, the measure of the machine holds new builds and acceptances only, with the reason `load <load> of <cores> cores` (the load of the last minute is at or above the cores), `memory` (Linux: `MemAvailable` under a tenth of `MemTotal`; macOS: `kern.memorystatus_vm_pressure_level` at 4) or `settling` (another build or acceptance started less than 60 s ago, or was chosen earlier in the same tick). With no command running and none chosen, none of the three holds. A command with `FX_MACHINE=skip` measures nothing. While the usage pause of any request is not over, no other request starts, at any stage: `quota until <time>`.
+
+When the ceiling is above 1, every test command and agent run of the kernel, and every step of the preflight, gets `VITEST_MAX_WORKERS`: a third of the cores, rounded down, 1 at least. A value that the person set wins.
 
 Four step records, in `steps.jsonl`, each with `at`, `level`, `target` and `step`:
 

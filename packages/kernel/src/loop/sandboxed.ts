@@ -1,16 +1,18 @@
 import { spawn } from "node:child_process";
 import { lstat, mkdtemp, readdir, readFile, readlink, realpath, rm, unlink } from "node:fs/promises";
-import { constants, homedir, tmpdir } from "node:os";
+import { availableParallelism, constants, homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { git, hooksDirOf, worktreeFolderProblem } from "../git/git.ts";
 import { worktreeProtectedPaths } from "../story/worktree-git.ts";
-import { readLoopConfig } from "../story/config.ts";
+import { readLoopConfig, readSchedulerConfig } from "../story/config.ts";
 import { hostFolder } from "../story/host-tests.ts";
+import { withTestWorkers } from "../story/test-workers.ts";
 import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
 import { gated, keepGroup } from "../engine/running.ts";
 import { counted } from "./stopwatch.ts";
+import { MACHINE_MARK } from "../story/machine-turn.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, GIT_FOLDERS, hiddenProblems, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
@@ -297,7 +299,10 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     const hiddenPaths = options.hidden ?? [];
     const unsupported = hiddenProblems({ platform: process.platform, mode: current.kind === "inherit" ? "inherit" : "profile", hidden: hiddenPaths, used: [] });
     if (unsupported.length > 0) return refuse(unsupported);
-    if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), options.env ?? {}), options.timeoutMs, options.limit);
+    // the caller's text, else the main checkout's file: the ceiling says how the test runs share the cores
+    const rootText = options.projectText ?? (await readFile(join(root, ".factory", "project.yaml"), "utf8").catch(() => ""));
+    const ownEnv = withTestWorkers(process.env, readSchedulerConfig(rootText).maxParallel, availableParallelism());
+    if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(ownEnv), { ...options.env, ...MACHINE_MARK }), options.timeoutMs, options.limit);
     // A worktree that does not exist starts no process: the spawn fails with code 127.
     if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
     const extraWritable = await Promise.all((options.writable ?? []).map(real));
@@ -315,11 +320,11 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
       if (followed.length > 0) return refuse(followed);
       const readable = [...new Set(chains.flat())];
       const noGit = options.noGit === true;
-      const projectText = options.projectText ?? (noGit ? "" : await readFile(join(root, ".factory", "project.yaml"), "utf8").catch(() => ""));
+      const projectText = noGit && options.projectText === undefined ? "" : rootText;
       const hosts = Object.values(readLoopConfig(projectText).components).map((component) => join(realWorktree, hostFolder(component.path)));
       const protectedPaths = [join(realWorktree, ".git"), ...hosts, ...worktreeProtectedPaths({ root: await real(root), worktree: realWorktree, hooksDir: noGit ? join(await real(root), ".git", "hooks") : await hooksDirOf(await real(root)) })];
       const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, roots))];
-      const env = { ...process.env, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
+      const env = { ...ownEnv, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
       const unusable = hiddenProblems({ platform: process.platform, mode: "profile", hidden: hiddenPaths, used: [realWorktree, ...roots, ...writable, ...protectedPaths] });
       if (unusable.length > 0) return refuse(unusable);
       const facts = await sandboxFacts();

@@ -1,3 +1,5 @@
+import { waitingMessage } from "@factory/kernel/src/story/machine-turn.ts";
+import { turnWaitLine } from "@factory/kernel/src/story/schedule-lines.ts";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -125,6 +127,26 @@ describe("REQ-074/S-7 core service", () => {
     expect(service.output()).not.toContain("REQ-902");
     expect(service.output()).not.toContain("\u001b");
     expect(isAlive(service.pid), service.output()).toBe(true);
+  });
+
+  it("REQ-086/S-1/AC-1 prints while the scheduler runs who holds the turn that a stage waits for, and no other line of it", async () => {
+    // The lines are those of the kernel, for a known and an unknown holder.
+    const lineOf = (message: string): string => turnWaitLine({ request: "REQ-901", stage: "acceptance" }, `${message}\n`) ?? "no line";
+    const first = lineOf(waitingMessage({ pid: 12, command: "fx request check REQ-010", checkout: "/tmp/é", time: "2027-01-01T10:00:00.000Z" }));
+    const second = lineOf(waitingMessage(undefined));
+    const bad = ["", "started REQ-901 acceptance: free text", `x ${first}`, `${first} x`, first.replace("REQ-901", "REQ-x"), first.replace("/tmp/é", "/tmp/\u001b[2J"), first.replace("/tmp/é", "/tmp/\u202ea"), lineOf("waiting for the machine turn: free text")];
+    // The second line comes in two parts.
+    const errors = [`${[...bad, first, ...bad].join("\n")}\n${second.slice(0, 30)}`, `${second.slice(30)}\n`];
+    const home = await serviceHome({ answers: [IDLE], hold: true, errors });
+    const service = startService(home);
+    const told = () => { expect(linesWith(service.output(), "machine turn").map((line) => line.slice(line.indexOf(" ") + 1))).toEqual([first, second]); };
+    // Printed as the lines come, four times a second: a service that prints them later, or never, fails here.
+    await soon(service, told, 100, 30_000);
+    expect(namesOf(home)).toEqual(["start"]);
+    release(home);
+    await runsEnded(home, service, 1);
+    expect(linesWith(service.output(), "machine turn")).toHaveLength(2);
+    expect(service.output()).not.toContain("free text");
   });
 
   it("REQ-074/S-7/AC-6 refuses a data folder inside the checkout, and writes nothing there", async () => {

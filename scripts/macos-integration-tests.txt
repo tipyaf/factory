@@ -12,6 +12,7 @@
 packages/kernel/test/integration/box/box-guard-cli.test.ts
 packages/kernel/test/integration/cli/check-impacted.test.ts
 packages/kernel/test/integration/cli/design-validate.test.ts
+packages/kernel/test/integration/cli/request-check-turn.test.ts
 packages/kernel/test/integration/cli/sast-rules-match.test.ts
 packages/kernel/test/integration/cli/schedule-folders-race.test.ts
 packages/kernel/test/integration/cli/schedule-guard-run.test.ts
@@ -23,6 +24,7 @@ packages/kernel/test/integration/cli/schedule-run.test.ts
 packages/kernel/test/integration/cli/schedule-side-by-side.test.ts
 packages/kernel/test/integration/cli/schedule-status.test.ts
 packages/kernel/test/integration/cli/schedule-stop.test.ts
+packages/kernel/test/integration/cli/schedule-turn.test.ts
 packages/kernel/test/integration/cli/spec-check-dossier.test.ts
 packages/kernel/test/integration/cli/spec-check-plan.test.ts
 packages/kernel/test/integration/cli/two-commands-ids.test.ts
@@ -124,6 +126,7 @@ packages/kernel/test/integration/story/red-lint.test.ts
 packages/kernel/test/integration/story/red-prompt-facts.test.ts
 packages/kernel/test/integration/story/red-test-checks.test.ts
 packages/kernel/test/integration/story/red-test-files.test.ts
+packages/kernel/test/integration/story/red-timeout.test.ts
 packages/kernel/test/integration/story/red-types.test.ts
 packages/kernel/test/integration/story/red.test.ts
 packages/kernel/test/integration/story/replay-list.test.ts
@@ -153,6 +156,7 @@ packages/kernel/test/integration/story/run-review.test.ts
 packages/kernel/test/integration/story/run-times.test.ts
 packages/kernel/test/integration/story/run.test.ts
 packages/kernel/test/integration/story/schedule-run-commands.test.ts
+packages/kernel/test/integration/story/schedule-run-machine.test.ts
 packages/kernel/test/integration/story/schedule-run-recover.test.ts
 packages/kernel/test/integration/story/schedule-run-stop.test.ts
 packages/kernel/test/integration/story/schedule-run.test.ts
