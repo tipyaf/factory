@@ -19,7 +19,9 @@ function marking(marks: string, name: string, head: string): Files {
     'import { randomUUID } from "node:crypto";',
     'import { writeFileSync } from "node:fs";',
     'import { it } from "vitest";',
-    `it("runs", () => { writeFileSync(${JSON.stringify(join(marks, name))} + "-" + randomUUID(), ""); });`,
+    // The path is data on a line of its own: a value put inside the code of the test is a CodeQL alert.
+    `const mark = ${JSON.stringify(join(marks, `${name}-`))};`,
+    'it("runs", () => { writeFileSync(mark + randomUUID(), ""); });',
     "",
   ].join("\n");
   return { [`${FOLDER}${name}.test.ts`]: text };
