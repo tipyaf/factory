@@ -6,7 +6,10 @@ import { nodeFs } from "../cli/node-fs.ts";
 import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import { OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../state/records.ts";
+import { loadSecretRules } from "../state/secret-rules.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
+import type { SecretRules } from "../check/secrets.ts";
+import { failedTestNames } from "../story/failed-tests.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, retryNote, ruleCommand, skippedField, skippedOf, skippedTestLines, storyTestsPass, withSkipped, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
@@ -40,16 +43,26 @@ import { promptTemplates } from "./prompt-templates.ts";
 const DISPUTE_FILE = ".fx/dispute.yaml";
 const MAX_DISPUTES = 2;
 
+/** The secret rules of the checkout; undefined when they cannot be made, and then a refusal names nothing. */
+async function namingRules(root: string): Promise<SecretRules | undefined> {
+  const loaded = await loadSecretRules(root).catch(() => undefined);
+  return loaded === undefined || "problems" in loaded ? undefined : loaded.rules;
+}
+
 /**
  * The check of one test run: refused commands and what the run hides fail it; the latter's lines end the output.
  * The skipped impacted tests are named before them.
  */
-function testsCheck(name: string, passed: boolean, files: readonly string[], run: Awaited<ReturnType<typeof runStoryTests>>, impacted: boolean): CheckResult {
+async function testsCheck(root: string, name: string, passed: boolean, files: readonly string[], run: Awaited<ReturnType<typeof runStoryTests>>, impacted: boolean): Promise<CheckResult> {
   const hidden = testRunProblems({ files, results: run.results, runs: run.runs, impacted });
   const skipped = impacted ? skippedTestLines(run.results) : [];
   const added = [...skipped, ...(hidden.length === 0 ? [] : [problemLines(hidden)])];
   const output = added.length === 0 ? run.output : `${run.output.trimEnd()}\n${added.join("\n")}`;
-  return { name, ok: passed && run.refused.length === 0 && hidden.length === 0, output, problems: [...run.refused, ...hidden], ...(skipped.length === 0 ? {} : { skipped }) };
+  const ok = passed && run.refused.length === 0 && hidden.length === 0;
+  const problems = [...run.refused, ...hidden];
+  const rules = ok ? undefined : await namingRules(root);
+  const names = rules === undefined ? [] : failedTestNames({ results: run.results, problems, impacted }, rules);
+  return { name, ok, output, problems, ...(skipped.length === 0 ? {} : { skipped }), ...(names.length === 0 ? {} : { names }) };
 }
 
 /** `checkWorktree`, keeping the results of a complete pass that changed nothing. */
@@ -70,12 +83,12 @@ async function checkWorktree(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
   const testPaths = await storyTestPaths(context, worktree);
   const tests = await runStoryTests(context, worktree, testPaths);
-  const checks: CheckResult[] = [testsCheck("story tests", storyTestsPass(tests.results), testPaths, tests, false)];
+  const checks: CheckResult[] = [await testsCheck(context.root, "story tests", storyTestsPass(tests.results), testPaths, tests, false)];
   const changed = [...new Set(await storyChangedFiles(context, worktree))].sort();
   const storyPaths = await storyTestPaths(context, worktree);
   const impacted = await impactedSelection(context.componentPath, worktree, changed, storyPaths);
   const impactedRun = await runStoryTests(context, worktree, impacted);
-  checks.push(testsCheck("impacted tests", impacted.length === 0 || impactedTestsPass(impactedRun.results), impacted, impactedRun, true));
+  checks.push(await testsCheck(context.root, "impacted tests", impacted.length === 0 || impactedTestsPass(impactedRun.results), impacted, impactedRun, true));
   const profile = await profileChecks(context);
   for (const rule of profile.rules) {
     const run = await runSandboxed("sh", ["-c", ruleCommand(rule.check, changed)], worktree, { root: context.root });

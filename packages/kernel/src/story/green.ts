@@ -16,6 +16,8 @@ export interface CheckResult {
   readonly problems?: readonly Problem[];
   /** The skipped impacted tests, one line each (`skippedTestLines`); present only when there is one. */
   readonly skipped?: readonly string[];
+  /** What a refusal names of a failed test run (`failedTestNames`); absent when nothing can be named. */
+  readonly names?: readonly string[];
 }
 
 /** The exit code of a refused command: it says nothing about what the command was asked to check. */
@@ -23,9 +25,22 @@ export const REFUSED_EXIT = 126;
 
 const REFUSAL_LIMIT = 2000;
 
+/**
+ * A problem whose message is words of the kernel then a quoted output. The words are also kept apart, in a property that no
+ * record and no copy of the problem takes: the output was cut before any scan.
+ */
+export function quotingProblem(code: string, words: string, quoted?: string): Problem {
+  return Object.defineProperty(problem(code, quoted === undefined ? words : `${words}: ${quoted}`, 1), "ownWords", { value: words });
+}
+
+/** The words of the kernel of a problem of `quotingProblem`. Pure. */
+export function ownWords(item: Problem): string | undefined {
+  return (item as Problem & { readonly ownWords?: string }).ownWords;
+}
+
 /** The `TEST_RUN_REFUSED` problem of a test runner's command. Pure. */
 export function testRunRefused(runner: string, output: string): Problem {
-  return problem("TEST_RUN_REFUSED", `the ${runner} test command was refused (exit ${String(REFUSED_EXIT)}): ${output.trim().slice(0, REFUSAL_LIMIT)}`, 1);
+  return quotingProblem("TEST_RUN_REFUSED", `the ${runner} test command was refused (exit ${String(REFUSED_EXIT)})`, output.trim().slice(0, REFUSAL_LIMIT));
 }
 
 /** Keeps the end of a long output, where runners print their failures and summary. */
