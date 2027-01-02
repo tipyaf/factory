@@ -4670,6 +4670,7 @@
 {"at":"2027-01-01T16:00:14.422Z","level":"L1","step":"context_alert","target":"REQ-095/S-4","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20270101T160014325Z-0000, turn 5, size 98114"}
 {"at":"2027-01-01T16:00:14.426Z","level":"L1","target":"REQ-095/S-4","step":"verify","run_id":"run-20270101T160014325Z-0000","stage":"specs","result":"pass"}
 {"at":"2027-01-01T16:00:32.467Z","level":"L1","target":"REQ-095","step":"verify","run_id":"run-20270101T160032379Z-0000","stage":"specs","result":"pass"}
+{"at":"2027-01-02T09:39:39.000Z","level":"L1","target":"REQ-086","step":"pr_opened","head":"a6101cba0a26dfc692fd944e835a81c828fcef7e","url":"https://github.com/tipyaf/factory/pull/292"}
 {"at":"2027-01-01T10:37:39.628Z","level":"L1","target":"REQ-086/S-1","step":"started"}
 {"at":"2027-01-01T10:45:45.729Z","level":"L1","step":"context_alert","target":"REQ-086/S-1","agent":"test-author","agent_step":"red","alert":"hard_band","detail":"run run-20270101T104545635Z-0000, turn 5, size 105532"}
 {"at":"2027-01-01T10:45:59.561Z","level":"L1","target":"REQ-086/S-1","step":"committing","of":"red","story":"sha256:ee27dd6a27c183998542ca17dc8b4c7f783462e8bd630b1b489dee5f0d5eae17","parent":"393db58f588ea42affb392c0e3d4add479f11512","tree":"643bd5bac8b8745d2372ff8ada2b17274a0ac696"}
