@@ -143,12 +143,14 @@ export function platformTests(files: readonly SourceText[], signs: PlatformSigns
 export type PlatformReader = "guard" | "vitest" | "preflight";
 
 /**
- * What stops a reader. `signs` is undefined when the table has no `platform_tests`: the preflight then has no test to leave
- * out. The guard alone refuses the deleted list.
+ * What stops a reader. `signs` is undefined when the table has no `platform_tests`, or when there is no table: the preflight
+ * then has no test to leave out. `refused` is what is wrong with a table that is there: nobody can tell its signs, so it
+ * stops each reader. The guard alone refuses the deleted list.
  */
-export function platformFaults(reader: PlatformReader, files: readonly SourceText[], signs: PlatformSigns | undefined): readonly Problem[] {
-  const missing = problem(MISSING, "the signs of the tests that need macOS are missing: the table has no valid `platform_tests`", 1);
-  const computed = signs === undefined ? (reader === "preflight" ? [] : [missing]) : platformTests(files, signs).problems;
+export function platformFaults(reader: PlatformReader, files: readonly SourceText[], signs: PlatformSigns | undefined, refused: readonly Problem[] = []): readonly Problem[] {
+  const missing = problem(MISSING, "the signs of the tests that need macOS are missing: the table has no `platform_tests`", 1);
+  const absent = reader === "preflight" ? [] : [missing];
+  const computed = refused.length > 0 ? refused : signs === undefined ? absent : platformTests(files, signs).problems;
   if (reader !== "guard" || !files.some((file) => file.path === DELETED_LIST)) return computed;
   const message = `${DELETED_LIST} is not read any more: delete it. A test that needs macOS and whose text shows no sign of \`platform_tests\` says so with the line \`// needs-macos (<why>): <the reason, in words>\`, where <why> is \`${WORDS.join("` or `")}\``;
   return [...computed, { ...problem(LIST_BACK, message, 1), path: DELETED_LIST }];

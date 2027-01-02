@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { parseScopeTable, SCOPE_TABLE_PATH } from "../packages/kernel/src/check/check-scope.ts";
 import { DELETED_LIST, platformFaults, platformTests, type PlatformReader, type PlatformSigns, type SourceText } from "../packages/kernel/src/check/platform-tests.ts";
+import type { Problem } from "../packages/kernel/src/spec/read.ts";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
@@ -40,11 +41,13 @@ export function integrationTestFiles(root: string): string[] {
   });
 }
 
-function signsOf(root: string): PlatformSigns | undefined {
+/** The signs of the table, or what is wrong with a table that is there. */
+function signsOf(root: string): { readonly signs?: PlatformSigns | undefined; readonly refused?: readonly Problem[] } {
   const path = join(root, SCOPE_TABLE_PATH);
-  if (!existsSync(path)) return undefined;
+  if (!existsSync(path)) return {};
   const read = parseScopeTable(readFileSync(path, "utf8"));
-  return "table" in read ? read.table.platformTests : undefined;
+  if ("table" in read) return { signs: read.table.platformTests };
+  return { refused: read.problems.map((found) => ({ ...found, path: SCOPE_TABLE_PATH })) };
 }
 
 export interface MacosTests {
@@ -59,8 +62,8 @@ export function macosTests(root: string, reader: PlatformReader): MacosTests {
     // The deleted list is read with the sources, so that the guard sees it when it is there again.
     .filter((path) => SOURCE_FILE.test(path) || path === DELETED_LIST)
     .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
-  const signs = signsOf(root);
-  const faults = platformFaults(reader, files, signs).map(({ path, line, message }) => (path === undefined ? message : `${path}:${String(line)}: ${message}`));
+  const { signs, refused } = signsOf(root);
+  const faults = platformFaults(reader, files, signs, refused).map(({ path, line, message }) => (path === undefined ? message : `${path}:${String(line)}: ${message}`));
   const tests = faults.length > 0 || signs === undefined ? [] : platformTests(files, signs).tests.map(({ path }) => path);
   return { faults, tests };
 }
