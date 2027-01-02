@@ -1,11 +1,13 @@
+import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { runSandboxed } from "../../../src/loop/sandboxed.ts";
 import { runSchedule } from "../../../src/loop/schedule-run.ts";
+import type { MachineFacts } from "../../../src/story/schedule-plan.ts";
 import { preflightRepo, removePreflightRepos } from "../../support/preflight-repo.ts";
-import { fakePorts, type Harness, iso, PROJECT, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
+import { BACKLOG, fakePorts, type Harness, iso, PROJECT, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
 import { put, stepLine } from "../../support/schedule-state.ts";
 import { appendLine, fakeClaude, fx, RED_TEST, RED_TEST_FILE, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, run } from "../../support/temp-workspace.ts";
@@ -53,22 +55,37 @@ async function runOnMachine(loadedMs: number): Promise<Seen> {
   return seen;
 }
 
+interface DeferredCase {
+  /** When REQ-011 ends, in ms after its start, and the requests that its end brings to their `pr` stage. */
+  readonly endsAt: number;
+  readonly built?: readonly string[];
+  readonly maxStarts?: number;
+  /** Without them, the machine holds nothing. */
+  readonly facts?: MachineFacts;
+  /** When the backlog becomes wrong: the next read of the world halts the run. */
+  readonly wrongAt?: number;
+}
+
 interface Deferred {
+  readonly outcome: string;
   /** The lines that say a start is deferred. */
   readonly deferred: readonly string[];
   /** When each child started, and when the run ended, in ms after the start of the run. */
   readonly starts: readonly { readonly request: string; readonly at: number }[];
   readonly end: number;
-  /** How many different times the clock showed when the run began to wait: one each second, unless it turns without rest. */
-  readonly waits: number;
+  /** When the run planned while REQ-011 ran. */
+  readonly plans: readonly number[];
+  /** The waits of less than a second: a run that turns without rest has many. */
+  readonly shortWaits: number;
 }
 
+const LOADED: MachineFacts = { load: 30, cores: 12, memoryShort: true };
+
 /**
- * A run on a loaded machine, two requests ready for `build`. Another command wrote a record of REQ-010, the better ranked
- * one, a second ago: the run defers it for 59 s. REQ-011 ends `endsAt` ms after its start, and its end brings the requests
- * `built` to their `pr` stage.
+ * A run on two requests ready for `build`. Another command wrote a record of REQ-010, the better ranked one, a second
+ * ago: the run defers it for 59 s and starts REQ-011. It reads the world again every 30 s.
  */
-async function runDeferred(endsAt: number, built: readonly string[]): Promise<Deferred> {
+async function runDeferred({ endsAt, built = ["REQ-011"], maxStarts = 20, facts, wrongAt = Infinity }: DeferredCase): Promise<Deferred> {
   let seen: Deferred | undefined;
   await withRunRepo(
     async ({ root }) => {
@@ -78,7 +95,9 @@ async function runDeferred(endsAt: number, built: readonly string[]): Promise<De
         },
         // The clock stands still until the child ended, so that the speed of this machine changes nothing.
         onSleep: ({ children: [first], clock }) => {
-          if (first === undefined || first.call.endedAt !== undefined || clock.now < first.call.at + endsAt) return;
+          if (first === undefined || first.call.endedAt !== undefined) return;
+          if (clock.now >= first.call.at + wrongAt) writeFileSync(join(root, BACKLOG), "format: 1\norder: [REQ-099]\n");
+          if (clock.now < first.call.at + endsAt) return;
           clock.now = first.call.at + endsAt;
           first.end({ exit: 0 }, async () => {
             for (const request of built) await toPr(root, request);
@@ -87,13 +106,19 @@ async function runDeferred(endsAt: number, built: readonly string[]): Promise<De
       });
       const start = h.clock.now;
       await appendLine(root, STEPS, { ...stepLine("REQ-010", "schedule_resumed"), at: iso(start - 1000) });
-      const machine = () => Promise.resolve({ load: 30, cores: 12, memoryShort: true });
-      await runSchedule(root, h.options(), { ...h.ports, machine }, h.print);
+      const plans: number[] = [];
+      const machine = () => {
+        plans.push(h.clock.now - start);
+        return Promise.resolve(facts);
+      };
+      const { outcome } = await runSchedule(root, h.options({ maxStarts }), { ...h.ports, machine }, h.print);
       seen = {
+        outcome,
         deferred: h.lines.filter((line) => line.startsWith("deferred ")),
         starts: h.spawns.map((call) => ({ request: requestOf(call.argv), at: call.at - start })),
         end: h.clock.now - start,
-        waits: new Set(h.sleeps.map((sleep) => sleep.at)).size,
+        plans: plans.filter((at) => at < endsAt),
+        shortWaits: h.sleeps.filter((sleep) => sleep.ms < 1000).length,
       };
     },
     { others: ["REQ-011"], ceiling: 2 },
@@ -117,20 +142,21 @@ describe("REQ-086/S-2 a run on a machine", () => {
     expect(sideBySide).toBe(true);
   });
 
-  it("REQ-086/S-2/AC-3 starts the next ready build at once on a loaded machine when nothing runs and the better ranked one is deferred, and says so once", async () => {
-    const line = "deferred REQ-010: written 1 s ago by another command";
+  it("REQ-086/S-2/AC-3 starts the next ready build at once on a loaded machine when nothing runs and the better ranked one is deferred, until that deferral is over", async () => {
+    const deferred = ["deferred REQ-010: written 1 s ago by another command"];
     const eleven = { request: "REQ-011", at: 0 };
-    // REQ-011 ends after the run read the world again (30 s), before the deferral is over (59 s).
-    const goesOn = await runDeferred(40_000, ["REQ-011"]);
-    expect({ deferred: goesOn.deferred, starts: goesOn.starts }).toEqual({ deferred: [line], starts: [eleven, { request: "REQ-010", at: 59_000 }] });
+    // The load holds REQ-010 back at the read of 30 s: the deferral stays, and its line is not printed again.
+    expect(await runDeferred({ endsAt: 40_000, facts: LOADED })).toMatchObject({ outcome: "idle", deferred, starts: [eleven, { request: "REQ-010", at: 59_000 }] });
     // Nothing is left to start once REQ-010 is at its `pr` stage too: the run ends without waiting for the end of the deferral.
-    const over = await runDeferred(40_000, ["REQ-011", "REQ-010"]);
-    expect({ deferred: over.deferred, starts: over.starts }).toEqual({ deferred: [line], starts: [eleven] });
+    const over = await runDeferred({ endsAt: 40_000, facts: LOADED, built: ["REQ-011", "REQ-010"] });
+    expect(over).toMatchObject({ outcome: "idle", deferred, starts: [eleven] });
     expect(over.end).toBeLessThan(59_000);
-    // REQ-011 still runs when the deferral is over: the load holds REQ-010 back, and the run goes on waiting a second at a time.
-    const held = await runDeferred(60_000, ["REQ-011"]);
-    expect({ deferred: held.deferred, starts: held.starts.map((item) => item.request) }).toEqual({ deferred: [line], starts: ["REQ-011", "REQ-010"] });
-    expect(held.waits).toBeLessThan(100);
+    // The end of the deferral asks for one plan, also when the load or `--max-starts` lets REQ-010 not start from it.
+    const plans = [0, 0, 30_000, 59_000];
+    expect(await runDeferred({ endsAt: 80_000, facts: LOADED })).toMatchObject({ outcome: "idle", deferred, plans, shortWaits: 0 });
+    expect(await runDeferred({ endsAt: 80_000, maxStarts: 1 })).toMatchObject({ outcome: "max-starts", deferred, starts: [eleven], plans, shortWaits: 0 });
+    // A halted run does not plan any more, and waits a second at a time until REQ-011 ends.
+    expect(await runDeferred({ endsAt: 80_000, facts: LOADED, wrongAt: 10_000 })).toMatchObject({ outcome: "refused", deferred, plans: [0, 0], shortWaits: 0 });
   });
 });
 

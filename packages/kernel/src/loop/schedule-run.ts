@@ -449,13 +449,6 @@ class Scheduler {
     return this.plan?.start.some((unit) => this.deferred.has(unit.request)) === true;
   }
 
-  /** A deferral lasts until its time, also while the load or the ceiling holds its unit back: its line is printed once. */
-  private forgetOver(plan: SchedulePlan): void {
-    for (const [request, until] of [...this.deferred]) {
-      if (until <= this.now() && !plan.start.some((unit) => unit.request === request)) this.deferred.delete(request);
-    }
-  }
-
   /** No run ends `idle` while the checkout is behind: another tick moves it first. */
   private async finishIdle(): Promise<ScheduleResult | undefined> {
     if (this.origin && (await behindMain(this.root, this.mainBranch))) {
@@ -488,9 +481,10 @@ class Scheduler {
 
   /** Waits for the first child to end or for at most a second (less when a deferral or a pause ends sooner). */
   private async waitStep(): Promise<void> {
-    const deadlines = [...this.deferred.values(), ...(this.wakeAt === undefined ? [] : [this.wakeAt])];
-    const next = deadlines.length === 0 ? WAKE_MS : Math.min(...deadlines) - this.now();
-    const ms = Math.max(1, Math.min(WAKE_MS, Math.ceil(next)));
+    const now = this.now();
+    // A time that is over shortens no wait: a halted run does not plan, so it would turn without rest.
+    const left = [...this.deferred.values(), this.wakeAt ?? now].map((until) => Math.ceil(until - now)).filter((ms) => ms > 0);
+    const ms = Math.min(WAKE_MS, ...left);
     const running = this.live.filter((item) => item.result === undefined).map((item) => item.done);
     await Promise.race([this.ports.sleep(ms), ...running]);
   }
@@ -547,7 +541,6 @@ class Scheduler {
     const plan = await this.planOf(input, running);
     this.plan = plan;
     this.pausedUntil = earliestPause(plan);
-    this.forgetOver(plan);
     await this.startUnits(plan, input.world);
     if (this.started.length >= this.options.maxStarts && this.live.length === 0 && this.halt === undefined && this.lost === undefined) {
       const verdict = maxStartsVerdict({ maxStarts: this.options.maxStarts, started: this.started.length, left: plan.start.length });
@@ -562,7 +555,9 @@ class Scheduler {
     const { world, backlog, ceiling, lastStart } = input;
     const machine = await this.ports.machine?.();
     const now = this.now();
-    this.plannedDeferred = new Set([...this.deferred].filter(([, until]) => until > now).map(([request]) => request));
+    // A deferral lasts until its time, also while the load or the ceiling holds its unit back. Once over, it asks for one plan.
+    for (const [request, until] of [...this.deferred]) if (until <= now) this.deferred.delete(request);
+    this.plannedDeferred = new Set(this.deferred.keys());
     return planTick({ requests: world.requests, backlog, ceiling, running, now: this.iso(), openPr: this.options.openPr, machine, lastStart, deferred: this.plannedDeferred });
   }
 
