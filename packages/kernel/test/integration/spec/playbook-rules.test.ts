@@ -48,6 +48,9 @@ describe("REQ-043/S-6 the playbooks state the platform, fix-round and canary rul
     const never = section(testAuthor, "Never");
     expect(never).toContain("Write a fixed temp path");
     expect(never).toContain("// needs-macos (");
+    for (const word of ["`fails on Linux`", "`not on CI`", "`its macOS part`"]) {
+      expect(never, word).toContain(word);
+    }
     const reviewerSteps = section(await readFile(join(PLAYBOOKS, "reviewer.md"), "utf8"), "Steps");
     expect(reviewerSteps).toContain("a protection without one is a finding");
     expect(reviewerSteps).toContain("docs/kernel/attack-checklist.md");

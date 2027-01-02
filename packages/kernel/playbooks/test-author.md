@@ -43,7 +43,7 @@ You write the failing tests of one story, from its spec only, before any code ex
 - Put an asymmetric matcher (`expect.stringContaining`, `expect.any`, …) as a property value in an object literal: it is typed `any`, and the typed linter rejects it once the code exists. Assert that field on its own.
 - Run git commit; the factory commits after its checks.
 - Write a fixed temp path (`/tmp/…`, `/private/tmp/…`): make temp folders with `mkdtemp(join(tmpdir(), …))`; the factory sets `TMPDIR`.
-- Assume a test runs on macOS: a test that runs an agent or the specs gate (`withStoryRepo`, `fx gate specs`) runs only on macOS. Write no list of such files: the signs of `platform_tests` (`.factory/check-scope.yaml`) find them. When the text of the file shows no sign of the table, write in it the line `// needs-macos (<why>): <the reason, in words>`, where `<why>` is `fails on Linux` or `not on CI`.
+- Assume a test runs on macOS: a test that runs an agent or the specs gate (`withStoryRepo`, `fx gate specs`) runs only on macOS. Write no list of such files: the signs of `platform_tests` (`.factory/check-scope.yaml`) find them. When the text of the file shows no sign of the table, write in it the line `// needs-macos (<why>): <the reason, in words>`. For a test that runs on macOS alone, `<why>` is `fails on Linux` or `not on CI`. For a test that also runs on Linux but has a branch for macOS that its text does not show, for example inside a helper, `<why>` is `its macOS part`.
 
 ## Test budget
 - Per acceptance criterion: one happy case and one rejection case.
