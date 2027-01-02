@@ -72,8 +72,8 @@ interface Deferred {
   readonly outcome: string;
   /** The lines that say a start is deferred. */
   readonly deferred: readonly string[];
-  /** When each child started, and when the run ended, in ms after the start of the run. */
-  readonly starts: readonly { readonly request: string; readonly at: number }[];
+  /** When each child started and when the run made the plan it started from, and when the run ended, in ms after the start of the run. */
+  readonly starts: readonly { readonly request: string; readonly at: number; readonly plannedAt: number | undefined }[];
   readonly end: number;
   /** When the run planned while REQ-011 ran. */
   readonly plans: readonly number[];
@@ -91,8 +91,11 @@ async function runDeferred({ endsAt, built = ["REQ-011"], maxStarts = 20, facts,
   let seen: Deferred | undefined;
   await withRunRepo(
     async ({ root }) => {
+      const plans: number[] = [];
+      const startPlans: (number | undefined)[] = [];
       const h: Harness = fakePorts(root, {
         onSpawn: (child) => {
+          startPlans.push(plans.at(-1));
           if (requestOf(child.call.argv) === "REQ-010") child.end({ exit: 0 }, () => toPr(root, "REQ-010"));
         },
         // The clock stands still until the child ended, so that the speed of this machine changes nothing.
@@ -108,7 +111,6 @@ async function runDeferred({ endsAt, built = ["REQ-011"], maxStarts = 20, facts,
       });
       const start = h.clock.now;
       await appendLine(root, STEPS, { ...stepLine("REQ-010", "schedule_resumed"), at: iso(start - 1000) });
-      const plans: number[] = [];
       let slow = false;
       const now = () => {
         if (slow && h.clock.now < start + endsAt + 8000) h.clock.now += 2000;
@@ -123,7 +125,7 @@ async function runDeferred({ endsAt, built = ["REQ-011"], maxStarts = 20, facts,
       seen = {
         outcome,
         deferred: h.lines.filter((line) => line.startsWith("deferred ")),
-        starts: h.spawns.map((call) => ({ request: requestOf(call.argv), at: call.at - start })),
+        starts: h.spawns.map((call, index) => ({ request: requestOf(call.argv), at: call.at - start, plannedAt: startPlans[index] })),
         end: h.clock.now - start,
         plans: plans.filter((at) => at < endsAt),
         shortWaits: h.sleeps.filter((sleep) => sleep.ms < 1000).length,
@@ -166,6 +168,8 @@ describe("REQ-086/S-2 a run on a machine", () => {
     // The deferral ends between the plan and the starts: the run does not end, it plans again and starts REQ-010.
     const late = await runDeferred({ endsAt: 54_000, facts: LOADED, slowPlan: true });
     expect({ outcome: late.outcome, deferred: late.deferred, starts: late.starts.map((item) => item.request) }).toEqual({ outcome: "idle", deferred, starts: ["REQ-011", "REQ-010"] });
+    // The plan made when REQ-011 ended still took REQ-010 as deferred, and counted no load for it: REQ-010 starts from a later one.
+    expect(late.starts[1]?.plannedAt).toBeGreaterThanOrEqual(59_000);
     // A halted run does not plan any more, and waits a second at a time until REQ-011 ends.
     expect(await runDeferred({ endsAt: 80_000, facts: LOADED, wrongAt: 10_000 })).toMatchObject({ outcome: "refused", deferred, plans: [0, 0], shortWaits: 0 });
   });
