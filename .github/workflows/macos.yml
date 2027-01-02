@@ -4,8 +4,9 @@ name: macOS sandbox
 # are computed from their texts (scripts/test-platform.ts, guarded by scripts/check-platform-tests.ts) and the
 # Linux job of ci.yml runs every other test file, and those for both systems too. By hand only (`workflow_dispatch`): the proof that scripts/merge.ts takes
 # before a merge of code is made locally on the pull request's head, by `pnpm test:macos` (the gate canaries, then these
-# tests) or by a preflight that ran all of them. A run here checks them on a clean machine; a run cancelled with "The job
-# was not acquired by Runner of type hosted" is macOS runner capacity, not a test failure.
+# tests, those for both systems and the top of the host folders) or by a preflight that ran all of them. A run here checks
+# them on a clean machine; a run cancelled with "The job was not acquired by Runner of type hosted" is macOS runner
+# capacity, not a test failure.
 
 on:
   workflow_dispatch:
