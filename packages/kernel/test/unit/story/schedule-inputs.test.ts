@@ -28,10 +28,10 @@ function ended(reason: string, target = "REQ-010", stage = "build"): StepRecord 
 }
 
 describe("REQ-033/S-3 the ceiling and the holds", () => {
-  it("REQ-033/S-3/AC-4 the ceiling is 1 when absent and the configured integer otherwise", () => {
+  it("REQ-033/S-3/AC-4 the ceiling is 8 when absent and the configured integer otherwise", () => {
     const absent = readSchedulerConfig(project(null));
     expect(absent.problems).toEqual([]);
-    expect(absent.maxParallel).toBe(1);
+    expect(absent.maxParallel).toBe(8);
     const three = readSchedulerConfig(project(["  max_parallel: 3"]));
     expect(three.problems).toEqual([]);
     expect(three.maxParallel).toBe(3);
@@ -76,6 +76,15 @@ describe("REQ-033/S-3 the ceiling and the holds", () => {
       const result = readSchedulerConfig(text);
       expect(result.problems.map((item: { code: string }) => item.code), text).toEqual(["SCHEDULER_CONFIG_INVALID"]);
     }
+  });
+});
+
+describe("REQ-086/S-2 the ceiling when the key is absent", () => {
+  it("REQ-086/S-2/AC-7 is 8 with no scheduler key, and 1 with a problem when the value is invalid", () => {
+    expect(readSchedulerConfig(project(null))).toEqual({ maxParallel: 8, problems: [] });
+    const nine = readSchedulerConfig(project(["  max_parallel: 9"]));
+    expect(nine.maxParallel).toBe(1);
+    expect(nine.problems.map((item) => item.code)).toEqual(["SCHEDULER_CONFIG_INVALID"]);
   });
 });
 

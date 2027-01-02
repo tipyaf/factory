@@ -9,6 +9,7 @@ import { requestHold } from "../../story/schedule-world.ts";
 import { realPorts } from "../../loop/schedule-ports.ts";
 import { runSchedule } from "../../loop/schedule-run.ts";
 import { listRequests, readStanding } from "../../loop/schedule-state.ts";
+import { readMachineFacts } from "../../loop/machine-facts.ts";
 import { readTickInput } from "../../loop/schedule-tick.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import type { Standing } from "../../story/schedule.ts";
@@ -30,13 +31,13 @@ const DEFAULT_MAX_STARTS = 20;
 /** `fx schedule plan [--open-pr]`: prints what one tick would start and why the others wait; it writes and starts nothing (REQ-033/S-8). */
 async function plan(root: string, openPr: boolean, json: boolean, io: Pick<CommandContext, "stdout">): Promise<number> {
   const now = (): string => new Date().toISOString();
-  const { backlog, ceiling, world, problems } = await readTickInput(root, now);
+  const { backlog, ceiling, world, lastStart, problems } = await readTickInput(root, now);
   if (problems.length > 0) {
     if (json) io.stdout(JSON.stringify({ entries: [], start: [], deviations: [], delivered: [], ignored: [], problems }) + "\n");
     else io.stdout(problems.map((item) => `${problemLine(item)}\n`).join(""));
     return EXIT.problems;
   }
-  const result = planTick({ requests: world.requests, backlog, ceiling, running: [], now: now(), openPr });
+  const result = planTick({ requests: world.requests, backlog, ceiling, running: [], now: now(), openPr, machine: await readMachineFacts(), lastStart });
   if (json) io.stdout(JSON.stringify({ ...result, problems: [] }) + "\n");
   else io.stdout(planLines(result).map((line) => `${line}\n`).join(""));
   return EXIT.ok;

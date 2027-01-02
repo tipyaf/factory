@@ -57,7 +57,7 @@ function checklist(request: string): string {
 export interface RunRepoOptions {
   /** Requests added beside REQ-010, each with one story whose `specs` gate passes (ready for `build`). */
   readonly others?: readonly string[];
-  /** `scheduler.max_parallel` of `project.yaml`. */
+  /** `scheduler.max_parallel` of `project.yaml`; 1 when absent, so that only a test that asks for it runs units side by side. */
   readonly ceiling?: number;
   /** Lines under `cost_caps:` of `project.yaml` (`["  request: 5"]`). */
   readonly caps?: readonly string[];
@@ -78,7 +78,7 @@ export async function withRunRepo(fn: (repo: StoryRepo) => Promise<void>, option
       if (gate.code !== 0) throw new Error(`specs gate for ${request}/S-1 failed: ${gate.stdout}${gate.stderr}`);
     }
     let project = await text(repo.root, PROJECT);
-    if (options.ceiling !== undefined) project += `scheduler:\n  max_parallel: ${String(options.ceiling)}\n`;
+    project += `scheduler:\n  max_parallel: ${String(options.ceiling ?? 1)}\n`;
     if (options.caps !== undefined) project += `cost_caps:\n${options.caps.join("\n")}\n`;
     await put(repo.root, PROJECT, project);
     await git(["add", "-A"], repo.root);

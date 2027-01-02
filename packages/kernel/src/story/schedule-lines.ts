@@ -1,3 +1,4 @@
+import { WAITING } from "./machine-turn.ts";
 import { planLines } from "./schedule-format.ts";
 import type { SchedulePlan } from "./schedule-plan.ts";
 import type { EndedUnit, ResultProblem, ScheduleResult, StartedUnit } from "./schedule-stop.ts";
@@ -6,6 +7,13 @@ const BLOCKING = ["no-progress", "cap", "failed"];
 
 export function startedLine(unit: StartedUnit): string {
   return `started ${unit.request} ${unit.stage}: fx ${unit.command.join(" ")}`;
+}
+
+/** The line of a unit whose command waits for the turn of the machine, from the last whole line of `errors` that says so; undefined when it is the line `told` already. Pure. */
+export function turnWaitLine(unit: Pick<StartedUnit, "request" | "stage">, errors: string, told?: string): string | undefined {
+  const found = errors.split("\n").slice(0, -1).findLast((candidate) => candidate.startsWith(WAITING));
+  const line = found === undefined ? undefined : `${unit.request} ${unit.stage} is ${found}`;
+  return line === told ? undefined : line;
 }
 
 function outputLine(label: string, text: string): string[] {
@@ -36,11 +44,13 @@ export function summaryLines(result: ScheduleResult): string[] {
   return [...head, `schedule ${result.outcome}: ${String(result.started.length)} started, ${String(result.ended.length)} ended`];
 }
 
-/** The earliest `until` among the requests whose first reason is a pause. Pure. */
+/** The earliest `until` among the requests whose first reason is a pause, their own or another's (`quota`). Pure. */
 export function earliestPause(plan: SchedulePlan): string | null {
   const untils = plan.entries.flatMap((entry) => {
     const [first] = entry.reasons;
-    return first?.code === "paused" && first.detail !== undefined ? [first.detail] : [];
+    if (first?.detail === undefined) return [];
+    if (first.code === "quota") return [first.detail.replace(/^until /, "")];
+    return first.code === "paused" ? [first.detail] : [];
   });
   const sorted = untils.sort((a, b) => Date.parse(a) - Date.parse(b));
   return sorted[0] ?? null;
@@ -58,6 +68,12 @@ export function latestAt(records: readonly { readonly target: string; readonly a
     latestTime = time;
   }
   return latest;
+}
+
+/** The latest `at` of the `scheduled` records of a build or an acceptance. Pure. */
+export function lastTestStart(records: readonly { readonly step: string; readonly stage?: string | undefined; readonly at: string }[]): string | undefined {
+  const starts = records.filter((record) => record.step === "scheduled" && (record.stage === "build" || record.stage === "acceptance"));
+  return starts.map((record) => record.at).filter((at) => !Number.isNaN(Date.parse(at))).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
 }
 
 export interface CommandEntry {

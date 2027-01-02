@@ -24,6 +24,8 @@ export interface FxPlan {
   /** A run ends only once it is released or receives SIGTERM. */
   readonly hold?: boolean;
   readonly ignoreTerm?: boolean;
+  /** What a run writes to its error output, one part after the other. */
+  readonly errors?: readonly string[];
 }
 
 export interface FxEvent {
@@ -94,6 +96,7 @@ process.on("SIGTERM", () => {
 write({ event: "start", args: process.argv.slice(2), cwd: process.cwd(), actor: process.env.FX_ACTOR ?? null, scheduledBy: process.env.FACTORY_SCHEDULED_BY ?? null, start: startOf(process.pid) });
 if (held) finish("itself", { exit: 1, document: refusal });
 else {
+  (plan.errors ?? []).forEach((part, index) => setTimeout(() => process.stderr.write(part), index * 600));
   const answer = plan.answers[Math.min(starts.length, plan.answers.length - 1)];
   const look = () => {
     if (stopped) return;

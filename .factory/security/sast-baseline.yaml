@@ -24,8 +24,8 @@ accept:
   - rule: code-from-value
     path: packages/kernel/src/loop/green.ts
     text: "const run = await runSandboxed(\"sh\", [\"-c\", ruleCommand(rule.check, changed)], worktree, { root: context.root });"
-    count: 26
-    reason: "Runs a rule command of the repository profile in the command sandbox; ruleCommand puts in the changed file names, each quoted for the shell (tested with hostile names). Since REQ-074/S-1, fx story run also reaches it when it adopts an unproven green commit: three more sources (story file names and story texts read by requestStories, and the target name of fx request run). They choose which story runs; the command text is still the check of the profile in the main checkout, never of the story worktree, and each file name is quoted."
+    count: 25
+    reason: "Runs a rule command of the repository profile in the command sandbox; ruleCommand puts in the changed file names, each quoted for the shell (tested with hostile names). Since REQ-074/S-1, fx story run also reaches it when it adopts an unproven green commit: three more sources (story file names and story texts read by requestStories, and the target name of fx request run). They choose which story runs; the command text is still the check of the profile in the main checkout, never of the story worktree, and each file name is quoted. Since REQ-086 the count is one less: the scanner no longer follows the folder of the checkout (findFactoryRoot in cli/commands/request.ts) to here through fx request run and loop/run.ts. That path is still there, and the reason above holds for it."
   - rule: code-from-value
     path: packages/kernel/src/loop/request-check.ts
     text: "return await runSandboxed(\"sh\", [\"-c\", command.replaceAll(TRACKED, () => shellWord(list))], worktree, { root, readable: [folder] });"

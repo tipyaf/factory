@@ -123,6 +123,14 @@ export function refusalLine(who: string, last: string | null, refused: boolean, 
   return { line: what === last ? null : what, last: what };
 }
 
+const TURN_WAIT = /^REQ-\d{3,} [a-z]+ is waiting for the machine turn: (?:unknown holder|.+ of .+, pid \d+, since \S+)$/;
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/** The lines of the scheduler that the service prints as they come: who holds the turn of the machine that a stage waits for. No other line, whatever it says. */
+export function turnWaitLines(lines: readonly string[]): string[] {
+  return lines.filter((line) => TURN_WAIT.test(line) && !UNPRINTABLE.test(line));
+}
+
 export function startProblems({ agentRun, checkout, listed }: { readonly agentRun: boolean; readonly checkout: string; readonly listed: readonly string[] }): Problem[] {
   if (agentRun) return [{ code: "SCHEDULE_AGENT_RUN", message: "core service cannot run inside an agent run", line: 1 }];
   if (listed.includes(checkout)) return [];

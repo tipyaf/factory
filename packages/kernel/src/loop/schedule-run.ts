@@ -12,8 +12,8 @@ import { pausedUntil } from "../story/run.ts";
 import { SCHEDULE_STAGES, type ScheduleStage, type Standing, type Unit } from "../story/schedule.ts";
 import type { ScheduleProblem } from "../story/schedule-format.ts";
 import { LEASE_RENEW_MS } from "../story/schedule-lease.ts";
-import { earliestPause, endedLines, latestAt, latestOfRequests, startedLine } from "../story/schedule-lines.ts";
-import { planTick, type SchedulePlan } from "../story/schedule-plan.ts";
+import { earliestPause, endedLines, latestAt, latestOfRequests, startedLine, turnWaitLine } from "../story/schedule-lines.ts";
+import { planTick, type RunningCommand, type SchedulePlan } from "../story/schedule-plan.ts";
 import {
   capTargets,
   classifyEnd,
@@ -42,9 +42,9 @@ import type { StepRecord } from "../story/steps.ts";
 import { requestStories } from "./amend.ts";
 import { createOutput, listCommands, livingHolders, readChildren, removeOutput, sweepOutput, writeChildren, type ChildOutput, type PersonCommand } from "./schedule-children.ts";
 import { acquireLease, clearStop, releaseLease, renewLease, stopRequested, type HeldLease, type LockProblem } from "./schedule-lock.ts";
-import { processAlive } from "./schedule-ports.ts";
+import { processAlive, tailOf } from "./schedule-ports.ts";
 import { readStanding, type World } from "./schedule-state.ts";
-import { readTickInput } from "./schedule-tick.ts";
+import { readTickInput, type TickInput } from "./schedule-tick.ts";
 import { behindMain, fetchMain, hasOrigin, headOf, kernelFolder, moveMain, newKernelSince } from "./schedule-main.ts";
 import { lookAtState, type StateLook } from "./seen-lines.ts";
 import { restoreSync, syncFolder } from "./sync-save.ts";
@@ -67,6 +67,8 @@ interface Live {
   result: ChildExit | undefined;
   /** A stop signal has gone to the group of this child. */
   signalled: boolean;
+  /** The last line printed of its wait for the turn of the machine. */
+  turnWait?: string;
 }
 
 type Started = "started" | "skipped" | "stop";
@@ -120,6 +122,8 @@ class Scheduler {
   private lastTurn: number | undefined;
   private outputs = 0;
   private readonly deferred = new Map<string, number>();
+  /** The deferred requests the last plan was told of: none of them starts from it. */
+  private plannedDeferred: ReadonlySet<string> = new Set();
   private readonly ownEnded = new Map<string, string>();
   private readonly waitedFor = new Set<number>();
   private personWait: PersonCommand | undefined;
@@ -415,6 +419,7 @@ class Scheduler {
     await this.keepLease();
     this.watchClock();
     await this.settle();
+    this.tellTurnWaits();
     if (await this.stopping()) return this.stopCycle();
     if (this.halt !== undefined) {
       if (this.live.length === 0) return this.finish("refused", this.halt, false);
@@ -427,7 +432,7 @@ class Scheduler {
       if (result !== undefined) return result;
       if (this.changed()) return undefined;
     }
-    if (this.live.length === 0 && this.deferred.size === 0 && this.personWait === undefined && !this.needRead) {
+    if (this.live.length === 0 && !this.awaitsDeferred() && this.personWait === undefined && !this.needRead) {
       if (this.pausedUntil !== null && this.printedPause !== this.pausedUntil) {
         this.printedPause = this.pausedUntil;
         this.print(`paused until ${this.pausedUntil}`);
@@ -437,6 +442,11 @@ class Scheduler {
     }
     await this.waitStep();
     return undefined;
+  }
+
+  /** Whether the plan starts a unit once its deferral is over; a deferred unit that something else holds keeps no run open. */
+  private awaitsDeferred(): boolean {
+    return this.plan?.start.some((unit) => this.deferred.has(unit.request)) === true;
   }
 
   /** No run ends `idle` while the checkout is behind: another tick moves it first. */
@@ -471,9 +481,10 @@ class Scheduler {
 
   /** Waits for the first child to end or for at most a second (less when a deferral or a pause ends sooner). */
   private async waitStep(): Promise<void> {
-    const deadlines = [...this.deferred.values(), ...(this.wakeAt === undefined ? [] : [this.wakeAt])];
-    const next = deadlines.length === 0 ? WAKE_MS : Math.min(...deadlines) - this.now();
-    const ms = Math.max(1, Math.min(WAKE_MS, Math.ceil(next)));
+    const now = this.now();
+    // A time that is over shortens no wait: a halted run does not plan, so it would turn without rest.
+    const left = [...this.deferred.values(), this.wakeAt ?? now].map((until) => Math.ceil(until - now)).filter((ms) => ms > 0);
+    const ms = Math.min(WAKE_MS, ...left);
     const running = this.live.filter((item) => item.result === undefined).map((item) => item.done);
     await Promise.race([this.ports.sleep(ms), ...running]);
   }
@@ -527,12 +538,9 @@ class Scheduler {
       ...this.live.map((item) => ({ request: item.unit.request, stage: item.unit.stage, exclusive: item.unit.exclusive })),
       ...commands.persons.map((person) => ({ request: null, exclusive: true, label: `pid ${String(person.pid)}` })),
     ];
-    const plan = planTick({ requests: input.world.requests, backlog: input.backlog, ceiling: input.ceiling, running, now: this.iso(), openPr: this.options.openPr });
+    const plan = await this.planOf(input, running);
     this.plan = plan;
     this.pausedUntil = earliestPause(plan);
-    for (const request of [...this.deferred.keys()]) {
-      if (!plan.start.some((unit) => unit.request === request)) this.deferred.delete(request);
-    }
     await this.startUnits(plan, input.world);
     if (this.started.length >= this.options.maxStarts && this.live.length === 0 && this.halt === undefined && this.lost === undefined) {
       const verdict = maxStartsVerdict({ maxStarts: this.options.maxStarts, started: this.started.length, left: plan.start.length });
@@ -540,6 +548,17 @@ class Scheduler {
       if (verdict?.outcome === "max-starts") return this.finish("max-starts", [verdict.problem], false);
     }
     return undefined;
+  }
+
+  /** The plan of a tick, with the facts of the machine as the ports give them now. */
+  private async planOf(input: TickInput, running: readonly RunningCommand[]): Promise<SchedulePlan> {
+    const { world, backlog, ceiling, lastStart } = input;
+    const machine = await this.ports.machine?.();
+    const now = this.now();
+    // A deferral lasts until its time, also while the load or the ceiling holds its unit back. Once over, it asks for one plan.
+    for (const [request, until] of [...this.deferred]) if (until <= now) this.deferred.delete(request);
+    this.plannedDeferred = new Set(this.deferred.keys());
+    return planTick({ requests: world.requests, backlog, ceiling, running, now: this.iso(), openPr: this.options.openPr, machine, lastStart, deferred: this.plannedDeferred });
   }
 
   private noteWaits(persons: readonly PersonCommand[]): void {
@@ -576,7 +595,7 @@ class Scheduler {
 
   private async startOne(unit: Unit, plan: SchedulePlan, world: World): Promise<Started> {
     const now = this.now();
-    if ((this.deferred.get(unit.request) ?? 0) > now) return "skipped";
+    if (this.plannedDeferred.has(unit.request) || (this.deferred.get(unit.request) ?? 0) > now) return "skipped";
     const wait = deferral({
       request: unit.request,
       lastRecordAt: await this.lastRecordAt(unit.request),
@@ -586,6 +605,8 @@ class Scheduler {
     if (wait !== undefined) {
       this.deferred.set(unit.request, now + wait.waitMs);
       this.print(wait.line);
+      // The plan counted this unit as going on: plan again without its load.
+      this.needRead = true;
       return "skipped";
     }
     await this.renew();
@@ -671,6 +692,17 @@ class Scheduler {
   /** Classifies and records every child that ended, before the next plan. */
   private async settle(): Promise<void> {
     for (const item of this.live.filter((candidate) => candidate.result !== undefined)) await this.endUnit(item, false);
+  }
+
+  /** Prints who holds the turn of the machine that a running child waits for, once for each holder (REQ-086/S-1). */
+  private tellTurnWaits(): void {
+    for (const item of this.live) {
+      if (item.result !== undefined) continue;
+      const line = turnWaitLine(item.unit, tailOf(item.output.fds.stderr), item.turnWait);
+      if (line === undefined) continue;
+      item.turnWait = line;
+      this.print(line);
+    }
   }
 
   private async endUnit(item: Live, keep: boolean): Promise<void> {
