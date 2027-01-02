@@ -1,12 +1,12 @@
-import { spawnSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { computedOn } from "../../support/mac-proof.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
 // The macOS-only texts and the darwin block opener are built from pieces, so that this file holds none of them itself:
-// the platform list guard reads the raw text of every integration test file, and check-tests reads its code.
+// the computation of the tests that need macOS reads the raw text of every integration test file, and check-tests reads its code.
 const DARWIN_BLOCK = new RegExp(["describe", "\\.runIf\\(process\\.platform === [\"']darwin[\"']\\)"].join(""));
 const MACOS_ONLY_TEXTS: readonly string[] = [
   ["/private", "/tmp"].join(""),
@@ -72,13 +72,10 @@ async function boxProfile(): Promise<string> {
 }
 
 describe("REQ-045/S-5 the sandbox files run in both jobs", () => {
-  it("REQ-045/S-5/AC-1 the guard exits 0, the only host entry of the list is the mutation dry run and the macOS config includes host/*.test.ts", async () => {
-    const guard = spawnSync(process.execPath, ["scripts/check-platform-tests.ts"], { cwd: repoRoot, encoding: "utf8" });
-    expect(guard.stderr).toBe("");
-    expect(guard.status).toBe(0);
-
-    const list = (await readFile(join(repoRoot, "scripts", "macos-integration-tests.txt"), "utf8")).split("\n").map((line) => line.trim());
-    expect(list.filter((line) => line.startsWith(HOST))).toEqual([MUTATION_DRY_RUN]);
+  it("REQ-045/S-5/AC-1 the computation has no fault, the only host file that needs macOS is the mutation dry run and the macOS config includes host/*.test.ts", async () => {
+    const { tests, problems } = await computedOn(repoRoot);
+    expect(problems).toEqual([]);
+    expect(tests.map(({ path }) => path).filter((path) => path.startsWith(HOST))).toEqual([MUTATION_DRY_RUN]);
 
     const config = await readFile(join(repoRoot, "vitest.integration.macos.config.ts"), "utf8");
     expect(config).toContain("packages/kernel/test/integration/host/*.test.ts");

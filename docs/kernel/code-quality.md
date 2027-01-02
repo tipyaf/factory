@@ -98,7 +98,7 @@ A test that needs macOS for a reason that its text does not show says so in one 
 
 A refused line, or signs that show no test that needs macOS, make the change code and every check runs. A project without `platform_tests` has no such test.
 
-The commands and scripts of this repository that run the tests of one system still read `scripts/macos-integration-tests.txt`: keep it when you add a test.
+The commands and scripts of this repository that run the tests of one system ask the same computation each time (`scripts/test-platform.ts`): there is no list to keep. The Linux and macOS configurations of Vitest fail before any test on a refused line, on missing signs or on signs that find nothing; so does `scripts/check-platform-tests.ts`, which also prints the files that need macOS with `--list`. Off macOS, the step `flaky` of the preflight leaves these files out, and fails on a refused line or on signs that find nothing.
 
 Who follows the table:
 

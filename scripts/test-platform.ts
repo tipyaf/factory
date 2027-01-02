@@ -1,44 +1,18 @@
 /**
- * Which integration test files need macOS (scripts/macos-integration-tests.txt) and the rules that keep the list right.
- * CI runs the files outside the list on Linux for every pull request of code (a pull request of documents runs less:
- * docs/kernel/code-quality.md). The files in the list run on macOS locally before a merge of code (`pnpm test:macos`), and
- * by hand in macos.yml, so each file belongs to exactly one of the two sets, but for the few that
- * vitest.integration.macos.config.ts names beside the list: these run on both.
+ * Which integration test files need macOS: the computation of packages/kernel/src/check/platform-tests.ts, on the files of
+ * the tree and the signs of .factory/check-scope.yaml, made each time it is asked. CI runs the other files on Linux for every
+ * pull request of code (a pull request of documents runs less: docs/kernel/code-quality.md). The files that need macOS run
+ * there locally before a merge of code (`pnpm test:macos`), and by hand in macos.yml.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-
-export const MACOS_LIST_FILE = "scripts/macos-integration-tests.txt";
+import { parseScopeTable, SCOPE_TABLE_PATH } from "../packages/kernel/src/check/check-scope.ts";
+import { DELETED_LIST, platformFaults, platformTests, type PlatformReader, type PlatformSigns, type SourceText } from "../packages/kernel/src/check/platform-tests.ts";
+import type { Problem } from "../packages/kernel/src/spec/read.ts";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const SKIPPED_DIRS = new Set(["node_modules", ".git", "reports", ".stryker-tmp"]);
-
-/** Text that only works on macOS: a test file holding one of these must be in the list. */
-export const MACOS_MARKERS: readonly RegExp[] = [
-  /sandbox-exec/,
-  /\/private\/tmp/,
-  /pinnedClaude/,
-  /DARWIN_USER_TEMP_DIR/,
-  /ENGINE_SANDBOX_UNAVAILABLE/,
-  /withStoryRepo\(/,
-  /withRunRepo\(/, // calls withStoryRepo (test/support)
-  /withWorldRepo\(/, // calls withStoryRepo (test/support)
-  /"gate", "specs"/,
-];
-
-/** A file that branches on the platform itself runs on both and needs no place in the list. */
-const PLATFORM_BRANCH = /expectPlatformRefusal\(|\b(?:skipIf|runIf)\(\s*process\.platform/;
-
-export function parseMacosList(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("#"));
-}
-
-export function readMacosList(root: string): string[] {
-  return parseMacosList(readFileSync(join(root, MACOS_LIST_FILE), "utf8"));
-}
 
 function* walk(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -49,101 +23,54 @@ function* walk(dir: string): Generator<string> {
   }
 }
 
-/** Every integration test file (the include of vitest.integration.config.ts), repository-relative, sorted. */
-export function integrationTestFiles(root: string): string[] {
+/** Every file under packages/ and scripts/, repository-relative, sorted. */
+function treeFiles(root: string): string[] {
   const files: string[] = [];
   for (const top of ["packages", "scripts"]) {
-    for (const file of walk(join(root, top))) {
-      const rel = relative(root, file).split(sep).join("/");
-      const parts = rel.split("/");
-      if (TEST_FILE.test(rel) && parts.includes("integration") && parts.includes("test")) files.push(rel);
-    }
+    if (!existsSync(join(root, top))) continue;
+    for (const file of walk(join(root, top))) files.push(relative(root, file).split(sep).join("/"));
   }
   return files.sort();
 }
 
-export interface Wrapper {
-  name: string;
-  module: string;
+/** Every integration test file (the include of vitest.integration.config.ts), repository-relative, sorted. */
+export function integrationTestFiles(root: string): string[] {
+  return treeFiles(root).filter((path) => {
+    const parts = path.split("/");
+    return TEST_FILE.test(path) && parts.includes("integration") && parts.includes("test");
+  });
 }
 
-const EXPORTED_FUNCTION =
-  /^(export (?:async )?function |export const )(\w+)(?=(?:<[^\n]*?>)?\s*\(|\s*(?::[^\n]*?)?=\s*(?:async\s*)?(?:<[^\n>]*>\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]*)?=>)/gm;
-const BODY_END = /\n(?:(?:export|function|async function|const|let|class|interface|type)\b|\/\*\*)/;
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The signs of the table, or what is wrong with a table that is there. */
+function signsOf(root: string): { readonly signs?: PlatformSigns | undefined; readonly refused?: readonly Problem[] } {
+  const path = join(root, SCOPE_TABLE_PATH);
+  if (!existsSync(path)) return {};
+  const read = parseScopeTable(readFileSync(path, "utf8"));
+  if ("table" in read) return { signs: read.table.platformTests };
+  return { refused: read.problems.map((found) => ({ ...found, path: SCOPE_TABLE_PATH })) };
 }
 
-/** Exported functions of a module with their bodies, from just after the name to the line before the next top-level item. */
-function exportedBodies(text: string): { name: string; body: string }[] {
-  const found: { name: string; body: string }[] = [];
-  for (const match of text.matchAll(EXPORTED_FUNCTION)) {
-    const name = match[2] ?? "";
-    const start = match.index + (match[1] ?? "").length + name.length;
-    const rest = text.slice(start);
-    const end = BODY_END.exec(rest);
-    found.push({ name, body: end ? rest.slice(0, end.index) : rest });
-  }
-  return found;
+export interface MacosTests {
+  /** What stops the reader, one line each. */
+  readonly faults: readonly string[];
+  /** The integration tests that need macOS; none when there is a fault, so nobody works on a part of them. */
+  readonly tests: readonly string[];
 }
 
-/** The exported functions of the support modules that call withStoryRepo(, directly or through another wrapper, by name. */
-export function wrapperNames(modules: Readonly<Record<string, string>>): Wrapper[] {
-  const candidates = Object.entries(modules).flatMap(([module, text]) =>
-    exportedBodies(text)
-      .filter((fn) => fn.name !== "withStoryRepo")
-      .map((fn) => ({ ...fn, module })),
-  );
-  const wrappers = new Map<string, Wrapper>();
-  const calls = (body: string, name: string): boolean => new RegExp(`\\b${escapeRegExp(name)}\\(`).test(body);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const fn of candidates) {
-      if (wrappers.has(fn.name)) continue;
-      const names = ["withStoryRepo", ...wrappers.keys()];
-      if (names.some((name) => calls(fn.body, name))) {
-        wrappers.set(fn.name, { name: fn.name, module: fn.module });
-        grew = true;
-      }
-    }
-  }
-  return [...wrappers.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+export function macosTests(root: string, reader: PlatformReader): MacosTests {
+  const files: SourceText[] = treeFiles(root)
+    // The deleted list is read with the sources, so that the guard sees it when it is there again.
+    .filter((path) => SOURCE_FILE.test(path) || path === DELETED_LIST)
+    .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
+  const { signs, refused } = signsOf(root);
+  const faults = platformFaults(reader, files, signs, refused).map(({ path, line, message }) => (path === undefined ? message : `${path}:${String(line)}: ${message}`));
+  const tests = faults.length > 0 || signs === undefined ? [] : platformTests(files, signs).tests.map(({ path }) => path);
+  return { faults, tests };
 }
 
-/** What is wrong with the list: an unknown, duplicate or unsorted entry, or a macOS-only test left out of it. */
-export function platformProblems(
-  files: readonly string[],
-  list: readonly string[],
-  read: (file: string) => string,
-  wrappers: readonly Wrapper[] = [],
-): string[] {
-  const problems: string[] = [];
-  const known = new Set(files);
-  const seen = new Set<string>();
-  for (const entry of list) {
-    if (!known.has(entry)) problems.push(`${MACOS_LIST_FILE}: not an integration test file: ${entry}`);
-    if (seen.has(entry)) problems.push(`${MACOS_LIST_FILE}: listed twice: ${entry}`);
-    seen.add(entry);
-  }
-  if (list.join("\n") !== [...list].sort().join("\n")) problems.push(`${MACOS_LIST_FILE}: entries must be sorted`);
-  for (const file of files) {
-    if (seen.has(file)) continue;
-    const text = read(file);
-    if (PLATFORM_BRANCH.test(text)) continue;
-    const marker = MACOS_MARKERS.find((pattern) => pattern.test(text));
-    if (marker) {
-      problems.push(`needs macOS (${marker.source}) but is not in ${MACOS_LIST_FILE}: ${file}`);
-      continue;
-    }
-    const wrapper = [...wrappers]
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-      .find((candidate) => text.includes(`${candidate.name}(`));
-    if (wrapper) {
-      problems.push(
-        `needs macOS (${wrapper.name}( from ${wrapper.module}) but is not in ${MACOS_LIST_FILE}: ${file}`,
-      );
-    }
-  }
-  return problems;
+/** The files that need macOS, for a configuration of Vitest: it throws on a fault, so no test runs. */
+export function macosTestsOfConfig(root: string): string[] {
+  const { faults, tests } = macosTests(root, "vitest");
+  if (faults.length > 0) throw new Error(`the integration tests that need macOS cannot be told:\n${faults.join("\n")}`);
+  return [...tests];
 }
