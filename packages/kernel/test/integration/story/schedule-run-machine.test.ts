@@ -64,6 +64,8 @@ interface DeferredCase {
   readonly facts?: MachineFacts;
   /** When the backlog becomes wrong: the next read of the world halts the run. */
   readonly wrongAt?: number;
+  /** From the plan that follows the end of REQ-011, the clock moves 2 s each time the run looks at it, for 8 s. */
+  readonly slowPlan?: boolean;
 }
 
 interface Deferred {
@@ -85,7 +87,7 @@ const LOADED: MachineFacts = { load: 30, cores: 12, memoryShort: true };
  * A run on two requests ready for `build`. Another command wrote a record of REQ-010, the better ranked one, a second
  * ago: the run defers it for 59 s and starts REQ-011. It reads the world again every 30 s.
  */
-async function runDeferred({ endsAt, built = ["REQ-011"], maxStarts = 20, facts, wrongAt = Infinity }: DeferredCase): Promise<Deferred> {
+async function runDeferred({ endsAt, built = ["REQ-011"], maxStarts = 20, facts, wrongAt = Infinity, slowPlan = false }: DeferredCase): Promise<Deferred> {
   let seen: Deferred | undefined;
   await withRunRepo(
     async ({ root }) => {
@@ -107,11 +109,17 @@ async function runDeferred({ endsAt, built = ["REQ-011"], maxStarts = 20, facts,
       const start = h.clock.now;
       await appendLine(root, STEPS, { ...stepLine("REQ-010", "schedule_resumed"), at: iso(start - 1000) });
       const plans: number[] = [];
+      let slow = false;
+      const now = () => {
+        if (slow && h.clock.now < start + endsAt + 8000) h.clock.now += 2000;
+        return h.clock.now;
+      };
       const machine = () => {
         plans.push(h.clock.now - start);
+        slow ||= slowPlan && h.clock.now >= start + endsAt;
         return Promise.resolve(facts);
       };
-      const { outcome } = await runSchedule(root, h.options({ maxStarts }), { ...h.ports, machine }, h.print);
+      const { outcome } = await runSchedule(root, h.options({ maxStarts }), { ...h.ports, now, machine }, h.print);
       seen = {
         outcome,
         deferred: h.lines.filter((line) => line.startsWith("deferred ")),
@@ -142,7 +150,7 @@ describe("REQ-086/S-2 a run on a machine", () => {
     expect(sideBySide).toBe(true);
   });
 
-  it("REQ-086/S-2/AC-3 starts the next ready build at once on a loaded machine when nothing runs and the better ranked one is deferred, until that deferral is over", async () => {
+  it("REQ-086/S-2/AC-3 starts the next ready build at once on a loaded machine when nothing runs and the better ranked one is deferred, and says so once", async () => {
     const deferred = ["deferred REQ-010: written 1 s ago by another command"];
     const eleven = { request: "REQ-011", at: 0 };
     // The load holds REQ-010 back at the read of 30 s: the deferral stays, and its line is not printed again.
@@ -151,10 +159,13 @@ describe("REQ-086/S-2 a run on a machine", () => {
     const over = await runDeferred({ endsAt: 40_000, facts: LOADED, built: ["REQ-011", "REQ-010"] });
     expect(over).toMatchObject({ outcome: "idle", deferred, starts: [eleven] });
     expect(over.end).toBeLessThan(59_000);
-    // The end of the deferral asks for one plan, also when the load or `--max-starts` lets REQ-010 not start from it.
+    // The end of the deferral asks for one plan, also when the load or `--max-starts` holds REQ-010 back.
     const plans = [0, 0, 30_000, 59_000];
     expect(await runDeferred({ endsAt: 80_000, facts: LOADED })).toMatchObject({ outcome: "idle", deferred, plans, shortWaits: 0 });
     expect(await runDeferred({ endsAt: 80_000, maxStarts: 1 })).toMatchObject({ outcome: "max-starts", deferred, starts: [eleven], plans, shortWaits: 0 });
+    // The deferral ends between the plan and the starts: the run does not end, it plans again and starts REQ-010.
+    const late = await runDeferred({ endsAt: 54_000, facts: LOADED, slowPlan: true });
+    expect({ outcome: late.outcome, deferred: late.deferred, starts: late.starts.map((item) => item.request) }).toEqual({ outcome: "idle", deferred, starts: ["REQ-011", "REQ-010"] });
     // A halted run does not plan any more, and waits a second at a time until REQ-011 ends.
     expect(await runDeferred({ endsAt: 80_000, facts: LOADED, wrongAt: 10_000 })).toMatchObject({ outcome: "refused", deferred, plans: [0, 0], shortWaits: 0 });
   });
