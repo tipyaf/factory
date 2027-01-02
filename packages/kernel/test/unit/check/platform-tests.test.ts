@@ -108,6 +108,43 @@ describe("REQ-095/S-1 the tests that need macOS", () => {
     expect(messages.get(`${FOLDER}colon.test.ts`)).toMatch(/\(<why>\): <[^>]*reason/);
     expect(messages.get(`${FOLDER}colon.test.ts`)).not.toContain("is not `fails on Linux`");
     for (const problem of problems) expect(problem.code).toMatch(/^[A-Z][A-Z_]+$/);
+
+    // Every comment that is meant as the line and is not it is refused: none is dropped in silence.
+    const said = "(its macOS part): it reads the processes";
+    const near = [
+      `// needs-macOS ${said}`,
+      `//needs-macos ${said}`,
+      `//  needs-macos ${said}`,
+      `/* needs-macos ${said} */`,
+      ` * needs-macos ${said}`,
+      `needs-macos ${said}`,
+      `needs macos ${said}`,
+      "needs-macos: it reads the processes",
+      `run(); // needs-macos ${said}`,
+      "// TODO needs-macos: it reads the processes",
+      "// Needs macOS, it reads the processes",
+      "// NEEDS_MACOS it reads the processes",
+      "// need-mac it reads the processes",
+      "// neds-macos it reads the processes",
+      "// needs-macso it reads the processes",
+      `// macos only ${said}`,
+    ];
+    const others = [
+      "// The reliance is for macOS only, so this file needs macOS.",
+      "// it needs a machine with a sandbox",
+      "// reads macOS processes",
+      'write("// needs-macos (fails on Linux): it is a text");',
+      "    \"// needs-macos (\",",
+      "const needsMac = { needsMacOS: true };",
+      "  needsMac: true,",
+    ];
+    const comments = (lines: readonly string[]): File[] => lines.map((comment, at) => integration(`c${String(at)}`, comment));
+    const refused = compute([integration("sign", 'run("mac-tool");'), ...comments(near)]).problems;
+    expect(refused.map(({ path, line }) => `${String(path)}:${String(line)}`)).toEqual(near.map((_, at) => `${FOLDER}c${String(at)}.test.ts:2`));
+    expect(compute([integration("sign", 'run("mac-tool");'), ...comments(others)]).problems).toEqual([]);
+    // The line is read in a test alone: in a support file it would say nothing.
+    const support = { path: "packages/kernel/test/support/reader.ts", text: `${line("its macOS part", "it reads the processes")}\n` };
+    expect(compute([integration("sign", 'run("mac-tool");'), support]).problems.map(({ path }) => path)).toEqual([support.path]);
   });
 
   it("REQ-095/S-1/AC-2 says that the signs find nothing, also when a test has a right line", () => {
@@ -126,6 +163,22 @@ describe("REQ-095/S-1 the tests that need macOS", () => {
     ];
     expect(compute(files).problems).toEqual([]);
     expect(needing(files)).toEqual(["direct", "nested", "sign", "through"]);
+
+    // The time grows with the size of the text, whatever a branch writes: each of these took more than the time of a test.
+    const support = (name: string, text: string): File => ({ path: `packages/kernel/test/support/${name}.ts`, text });
+    const chain = Array.from({ length: 2000 }, (_, at) => `export function step${String(at)}() { return step${String(at + 1)}(); }\n`);
+    const hostile = [
+      support("chain", `${chain.join("")}export function step2000() { return openMac(); }\n`),
+      support("open", "export const open = (\n".repeat(40_000)),
+      support("returns", "export const back = (\r".repeat(40_000)),
+      integration("unclosed", "openMac<".repeat(40_000)),
+      integration("slashes", `${"/* ".repeat(40_000)}\n${"need-".repeat(40_000)}`),
+      integration("first", "await step0();"),
+    ];
+    const start = performance.now();
+    expect(needing(hostile)).toEqual(["first"]);
+    // A wide bound: a test has no time limit here, and the computation takes far less than a second.
+    expect(performance.now() - start).toBeLessThan(10_000);
   });
 });
 
