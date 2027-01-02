@@ -1,4 +1,3 @@
-// needs-macos (not on CI): listed since it was written; it checks the folders of both systems
 import { mkdirSync, rmdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";

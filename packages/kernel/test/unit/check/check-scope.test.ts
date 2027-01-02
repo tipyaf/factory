@@ -436,6 +436,23 @@ describe("REQ-095/S-1 the tests that need macOS, in the scope of a change", () =
   });
 });
 
+describe("REQ-095/S-3 the texts that name a system, in the table", () => {
+  it("REQ-095/S-3/AC-3 runs every check when `mentions` is a text, and keeps the tested document when it is a list", () => {
+    const scopeWith = (mentions: string, readerText: string): Scope => platformScope(`{ only: [mac-tool], mentions: ${mentions} }`, readerText, 'run("mac-tool");');
+
+    const wrong = scopeWith("process.platform", "");
+    expect.soft(wrong.kind).toBe("code");
+    // No check of such a table is known, so each one that is asked for runs.
+    for (const id of PLATFORM_CHECKS) expect.soft(scopeCheck(wrong, id).run, id).toBe(true);
+
+    // A document that a test for both systems reads stays a tested document.
+    for (const readerText of ["", "const system = process.platform;"]) {
+      const right = scopeWith("[process.platform]", readerText);
+      expect.soft([right.kind, right.tests, started(right)], readerText).toEqual(["tested-document", [READER], ["secrets", "unit", "docs"]]);
+    }
+  });
+});
+
 const STARTS_TABLE = `format: 1
 documents:
   - path: docs/
