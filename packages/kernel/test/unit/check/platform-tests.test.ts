@@ -127,6 +127,7 @@ describe("REQ-095/S-1 the tests that need macOS", () => {
       "// need-mac it reads the processes",
       "// neds-macos it reads the processes",
       "// needs-macso it reads the processes",
+      "// needs macso it reads the processes",
       `// macos only ${said}`,
     ];
     const others = [
@@ -137,6 +138,8 @@ describe("REQ-095/S-1 the tests that need macOS", () => {
       "    \"// needs-macos (\",",
       "const needsMac = { needsMacOS: true };",
       "  needsMac: true,",
+      "// needs a cost estimate",
+      'const text = "first\\n// needs-macos (fails on Linux): a text";',
     ];
     const comments = (lines: readonly string[]): File[] => lines.map((comment, at) => integration(`c${String(at)}`, comment));
     const refused = compute([integration("sign", 'run("mac-tool");'), ...comments(near)]).problems;
@@ -159,12 +162,14 @@ describe("REQ-095/S-1 the tests that need macOS", () => {
       integration("direct", "const text = await openMac<string>(read);"),
       integration("nested", "const texts = await openMac<Map<string, string[]>>(read);"),
       integration("through", "await typed();"),
+      { path: "packages/kernel/test/support/long.ts", text: `export const boot: Named${"x".repeat(400)} = async () => openMac();\n` },
+      integration("long", "await boot();"),
       integration("sign", 'run("mac-tool");'),
     ];
     expect(compute(files).problems).toEqual([]);
-    expect(needing(files)).toEqual(["direct", "nested", "sign", "through"]);
+    expect(needing(files)).toEqual(["direct", "long", "nested", "sign", "through"]);
 
-    // The time grows with the size of the text, whatever a branch writes: each of these took more than the time of a test.
+    // The time grows with the size of the text, whatever a branch writes: shapes that a careless search reads again and again.
     const support = (name: string, text: string): File => ({ path: `packages/kernel/test/support/${name}.ts`, text });
     const chain = Array.from({ length: 2000 }, (_, at) => `export function step${String(at)}() { return step${String(at + 1)}(); }\n`);
     const hostile = [

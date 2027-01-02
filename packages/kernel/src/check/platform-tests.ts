@@ -42,8 +42,8 @@ const WORDS = ["fails on Linux", "not on CI"];
 /** The word of a line that says that the file is for both systems. */
 const PART = "its macOS part";
 const WORD_IN_BRACKETS = new RegExp(`\\(\\s*(?:${[...WORDS, PART].join("|")})\\s*\\)`, "i");
-/** Where a comment starts on a line, with the punctuation before its words. A `//` or `/*` after a quote or a `\` is a text. */
-const COMMENT = /(?:^|(?<!["'`\\])\/[/*])[\s/*#!<>.=([@:-]*/g;
+/** Where a comment starts on a line, with the punctuation before its words. A `//` or `/*` after a quote, a `\` or a written `\n` is a text. */
+const COMMENT = /(?:^|(?<!["'`\\]|\\[nrt])\/[/*])[\s/*#!<>.=([@:-]*/g;
 /** The name of the mark, or a short form of it. */
 const NAME_AT_START = /^nee?ds?[^\p{L}]*(?:a[^\p{L}]+)?(?:mac(?:[^\p{L}]*os)?x?s?|osx|darwin)(?!\p{L})/iu;
 /** What opens a comment among the punctuation at the start of `COMMENT`. */
@@ -55,7 +55,7 @@ const NAME = "needsmacos";
 const NAME_BEFORE_ITS_PARTS = /need[s]?[-_\u2010-\u2015]+mac[-_]?os\s*[(:]/i;
 const EXPORTED_FUNCTION = /^(?:export (?:async )?function |export const )(\w+)/gm;
 /** What follows the name of an exported function, and of an exported arrow. The bound keeps the search short. */
-const FUNCTION_HEAD = /^(?:(?:<[^\n]*?>)?\s*\(|\s*(?::[^\n]{0,300}?)?=\s*(?:async\s*)?(?:<[^\n>]*>\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]*)?=>)/;
+const FUNCTION_HEAD = /^(?:(?:<[^\n]*?>)?\s*\(|\s*(?::[^\n]{0,2000}?)?=\s*(?:async\s*)?(?:<[^\n>]*>\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]*)?=>)/;
 /** The next top-level item. Every end of line that `^` knows, so that each item is read once. */
 const BODY_END = /[\n\r\u2028\u2029](?:(?:export|function|async function|const|let|class|interface|type)\b|\/\*\*)/;
 
@@ -161,7 +161,8 @@ function looksLikeTheMark(content: string): boolean {
   return comments.some((comment) => {
     const words = content.slice(comment.index + comment[0].length, comment.index + comment[0].length + 80);
     if (NAME_AT_START.test(words)) return true;
-    const letters = LETTER_FIRST.test(words) ? words.replace(/\P{L}/gu, "").toLowerCase() : "";
+    // The first two words only: a slip is in the name, and `needs a cost` is not one.
+    const letters = LETTER_FIRST.test(words) ? words.split(/\P{L}+/u).slice(0, 2).join("").toLowerCase() : "";
     return [9, 10, 11].some((length) => oneSlip(letters.slice(0, length), NAME));
   });
 }
