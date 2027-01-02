@@ -2,3 +2,9 @@
 {"at":"2027-01-01T17:19:22.252Z","level":"L1","target":"REQ-095/S-1","step":"green","ok":true,"wall_ms":911733,"asleep_ms":0,"agents_ms":186216,"checks_ms":716205}
 {"at":"2027-01-01T17:24:02.978Z","level":"L1","target":"REQ-095/S-1","step":"review","ok":true,"wall_ms":280725,"asleep_ms":0,"agents_ms":279294,"checks_ms":772}
 {"at":"2027-01-01T17:43:16.854Z","level":"L1","target":"REQ-095/S-1","step":"fix","ok":true,"wall_ms":1153798,"asleep_ms":0,"agents_ms":138478,"checks_ms":1002605}
+{"at":"2027-01-01T17:43:20.152Z","level":"L1","target":"REQ-095/S-1","step":"land","ok":true,"wall_ms":3298,"asleep_ms":0,"agents_ms":0,"checks_ms":0}
+{"at":"2027-01-01T17:52:44.350Z","level":"L1","target":"REQ-095/S-2","step":"red","ok":true,"wall_ms":462617,"asleep_ms":0,"agents_ms":403133,"checks_ms":51256}
+{"at":"2027-01-01T18:34:40.113Z","level":"L1","target":"REQ-095/S-2","step":"green","ok":true,"wall_ms":2515761,"asleep_ms":0,"agents_ms":986161,"checks_ms":1503528}
+{"at":"2027-01-01T18:41:40.100Z","level":"L1","target":"REQ-095/S-2","step":"review","ok":true,"wall_ms":419986,"asleep_ms":0,"agents_ms":413269,"checks_ms":5869}
+{"at":"2027-01-02T04:03:10.173Z","level":"L1","target":"REQ-095/S-2","step":"fix","ok":false,"wall_ms":33689975,"asleep_ms":31816614,"agents_ms":721824,"checks_ms":1112539}
+{"at":"2027-01-02T07:08:34.212Z","level":"L1","target":"REQ-095/S-2","step":"fix","ok":true,"wall_ms":1255530,"asleep_ms":0,"agents_ms":261471,"checks_ms":972663}
