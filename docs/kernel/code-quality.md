@@ -86,19 +86,20 @@ A document that a test reads through a name built at run time is not seen. Name 
 
 ### The integration tests that need macOS
 
-The kernel computes them from the texts of the head: the `*.test.*` files under `packages/` or `scripts/` with a `test` and an `integration` folder in their path. `platform_tests` gives three lists of texts:
+The kernel computes them from the texts of the head: the `*.test.*` files under `packages/` or `scripts/` with a `test` and an `integration` folder in their path. `platform_tests` gives four lists of texts:
 
 - `only`, required, not empty: texts that work on macOS alone;
 - `helpers`: functions that need macOS. An exported function of a `test/support/` folder that calls one, directly or through another, counts as one;
-- `split`: texts by which a test says that it handles both systems itself.
+- `split`: texts by which a test says that it handles both systems itself;
+- `mentions`, optional: texts that name a system, such as `process.platform`.
 
-A file with a text of `split` works on both systems. Else a file with a text of `only`, or a call of a helper, with type arguments or without, needs macOS. Else it does not. A right line (below) gives "needs macOS" also in a file with a text of `split`.
+A file with a text of `split` is for both systems. Else a file with a text of `only`, or a call of a helper, with type arguments or without, needs macOS. Else a file with a text of `mentions` is for both. Else it does not need macOS. A right line of a need (below) gives "needs macOS" also in a file with a text of `split` or `mentions`. The files for both run in both places: on Linux with the others, and on macOS beside the files that need it.
 
-A test that needs macOS for a reason that its text does not show says so in one line of comment of its own: `// needs-macos (<why>): <the reason, in words>`, where `<why>` is `fails on Linux` or `not on CI`. The line is refused with another word, without a reason, twice in a file, or when the signs already say that the file needs macOS.
+A test that needs macOS for a reason that its text does not show says so in one line of comment of its own: `// needs-macos (<why>): <the reason, in words>`, where `<why>` is `fails on Linux` or `not on CI`. A test whose branch on the system is hidden, for example in a helper, says `its macOS part`: it is for both systems. A line is refused with another word, without a reason, twice in a file, or when the signs already say that the file needs macOS; `its macOS part` also when the text already shows both systems.
 
 A refused line, or signs that show no test that needs macOS, make the change code and every check runs. A project without `platform_tests` has no such test.
 
-The commands and scripts of this repository that run the tests of one system ask the same computation each time (`scripts/test-platform.ts`): there is no list to keep. The Linux and macOS configurations of Vitest fail before any test on a refused line, on missing signs or on signs that find nothing; so does `scripts/check-platform-tests.ts`, which also prints the files that need macOS with `--list`. Off macOS, the step `flaky` of the preflight leaves these files out, and fails on a refused line or on signs that find nothing.
+The commands and scripts of this repository that run the tests of one system ask the same computation each time (`scripts/test-platform.ts`): there is no list to keep. The macOS configuration names no file: it takes the files that need macOS, the files for both, and the files at the top of the `host/` folders. The Linux and macOS configurations of Vitest fail before any test on a refused line, on missing signs or on signs that find nothing; so does `scripts/check-platform-tests.ts`, which also prints the files that need macOS with `--list`. Off macOS, the step `flaky` of the preflight leaves these files out, and fails on a refused line or on signs that find nothing.
 
 Who follows the table:
 

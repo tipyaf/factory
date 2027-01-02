@@ -176,6 +176,61 @@ describe("REQ-095/S-2 what is a fault for each reader", () => {
   });
 });
 
+// REQ-095/S-3. The contract: the signs take one more list, `mentions`, which may be missing, and `platformTests` gives one more
+// group, `both`, whose items have the `path` of a file for both systems. `tests` stays the group of the files that need macOS.
+interface Groups extends Computed {
+  readonly both?: readonly { readonly path: string }[];
+}
+
+describe("REQ-095/S-3 the tests for both systems", () => {
+  const WITH_MENTIONS = { ...SIGNS, mentions: ["process.platform"] };
+  const MENTION = "const system = process.platform;";
+  const SPLIT = 'it.runIf(process.platform === "darwin")("runs", () => {});';
+  const TOOL = 'run("mac-tool");';
+  const LINUX_LINE = line("fails on Linux", "it runs agents");
+  const PART_LINE = line("its macOS part", "its helper reads the processes");
+
+  const names = (found: readonly { readonly path: string }[] = []): string[] => found.map(({ path }) => path.replace(FOLDER, "").replace(".test.ts", "")).sort();
+
+  it("REQ-095/S-3/AC-1 tells the files for both from those that need macOS and from the others", () => {
+    const files = [
+      integration("1-mention", MENTION),
+      integration("2-split-sign", `${SPLIT}\n${TOOL}`),
+      integration("3-mention-sign", `${MENTION}\n${TOOL}`),
+      integration("4-part-line", PART_LINE),
+      integration("5-mention-line", `${LINUX_LINE}\n${MENTION}`),
+      integration("6-split-line", `${LINUX_LINE}\n${SPLIT}`),
+      integration("8-none", 'run("tool");'),
+    ];
+    const needed = ["3-mention-sign", "5-mention-line", "6-split-line"];
+
+    const groups: Groups = compute(files, WITH_MENTIONS);
+    expect(groups.problems).toEqual([]);
+    expect(names(groups.both)).toEqual(["1-mention", "2-split-sign", "4-part-line"]);
+    expect(names(groups.tests)).toEqual(needed);
+
+    const without: Groups = compute(files, SIGNS);
+    expect(without.problems).toEqual([]);
+    expect(names(without.both)).toEqual(["2-split-sign", "4-part-line"]);
+    expect(names(without.tests)).toEqual(needed);
+  });
+
+  it("REQ-095/S-3/AC-1 refuses the line `its macOS part` when the text shows both systems or the need for macOS", () => {
+    const { problems } = compute(
+      [
+        integration("sign", TOOL),
+        integration("4-part-line", PART_LINE),
+        integration("7-mention", `${PART_LINE}\n${MENTION}`),
+        integration("9-split", `${PART_LINE}\n${SPLIT}`),
+        integration("10-sign", `${PART_LINE}\n${TOOL}`),
+      ],
+      WITH_MENTIONS,
+    );
+    expect(names(problems.map(({ path }) => ({ path: path ?? "no path" })))).toEqual(["10-sign", "7-mention", "9-split"]);
+    for (const { path, message } of problems) expect(message, path).toContain("says nothing");
+  });
+});
+
 describe("the tests that reach withStoryRepo", () => {
   const STORY_SIGNS: PlatformSigns = {
     only: ["sandbox-exec", "/private/tmp"],

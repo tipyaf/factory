@@ -29,9 +29,11 @@ documents:
       - packages/kernel/test/unit/spec/plan-file.test.ts
       - packages/kernel/test/integration/status/plan-command.test.ts
 
-# Which integration tests need macOS is computed from their texts (REQ-095): a file with a text of `split` works on both
-# systems; else a file with a text of `only`, or a call of a helper, needs macOS. A test that needs it for a reason that its
-# text does not show says so in one line: `// needs-macos (fails on Linux|not on CI): <the reason>`.
+# Which integration tests need macOS is computed from their texts (REQ-095): a file with a text of `split` is for both
+# systems; else a file with a text of `only`, or a call of a helper, needs macOS; else a file with a text of `mentions` is
+# for both. The files for both run on Linux and on the Mac. A test that needs macOS for a reason that its text does not
+# show says so in one line: `// needs-macos (fails on Linux|not on CI): <the reason>`. A test with a hidden branch for
+# macOS says `// needs-macos (its macOS part): <the reason>`.
 platform_tests:
   only:
     - sandbox-exec
@@ -45,6 +47,7 @@ platform_tests:
     - '["mutation", "--dry-run"], repoRoot'
   helpers: [withStoryRepo]
   split: ['skipIf(process.platform', 'runIf(process.platform', 'expectPlatformRefusal(']
+  mentions: [process.platform, DARWIN, precomposeunicode]
 
 # `code`: any code. `tests`: code, or a document that a test reads. A list: a changed file matches one of its patterns; a code
 # file that matches no pattern of the whole table starts every check that has a list.
