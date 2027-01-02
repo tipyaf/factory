@@ -17,3 +17,4 @@
 {"at":"2027-01-02T08:56:49.988Z","level":"L1","target":"REQ-095/S-4","step":"green","ok":true,"wall_ms":656687,"asleep_ms":0,"agents_ms":155823,"checks_ms":491125}
 {"at":"2027-01-02T09:00:03.337Z","level":"L1","target":"REQ-095/S-4","step":"review","ok":true,"wall_ms":193349,"asleep_ms":0,"agents_ms":192578,"checks_ms":268}
 {"at":"2027-01-02T09:11:08.105Z","level":"L1","target":"REQ-095/S-4","step":"fix","ok":true,"wall_ms":664703,"asleep_ms":0,"agents_ms":126958,"checks_ms":530143}
+{"at":"2027-01-02T09:11:11.873Z","level":"L1","target":"REQ-095/S-4","step":"land","ok":true,"wall_ms":3768,"asleep_ms":0,"agents_ms":0,"checks_ms":0}
