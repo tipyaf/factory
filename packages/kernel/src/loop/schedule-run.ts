@@ -432,7 +432,7 @@ class Scheduler {
       if (result !== undefined) return result;
       if (this.changed()) return undefined;
     }
-    if (this.live.length === 0 && this.deferred.size === 0 && this.personWait === undefined && !this.needRead) {
+    if (this.live.length === 0 && !this.awaitsDeferred() && this.personWait === undefined && !this.needRead) {
       if (this.pausedUntil !== null && this.printedPause !== this.pausedUntil) {
         this.printedPause = this.pausedUntil;
         this.print(`paused until ${this.pausedUntil}`);
@@ -442,6 +442,18 @@ class Scheduler {
     }
     await this.waitStep();
     return undefined;
+  }
+
+  /** Whether the plan starts a unit once its deferral is over; a deferred unit that something else holds keeps no run open. */
+  private awaitsDeferred(): boolean {
+    return this.plan?.start.some((unit) => this.deferred.has(unit.request)) === true;
+  }
+
+  /** A deferral lasts until its time, also while the load or the ceiling holds its unit back: its line is printed once. */
+  private forgetOver(plan: SchedulePlan): void {
+    for (const [request, until] of [...this.deferred]) {
+      if (until <= this.now() && !plan.start.some((unit) => unit.request === request)) this.deferred.delete(request);
+    }
   }
 
   /** No run ends `idle` while the checkout is behind: another tick moves it first. */
@@ -535,9 +547,7 @@ class Scheduler {
     const plan = await this.planOf(input, running);
     this.plan = plan;
     this.pausedUntil = earliestPause(plan);
-    for (const request of [...this.deferred.keys()]) {
-      if (!plan.start.some((unit) => unit.request === request)) this.deferred.delete(request);
-    }
+    this.forgetOver(plan);
     await this.startUnits(plan, input.world);
     if (this.started.length >= this.options.maxStarts && this.live.length === 0 && this.halt === undefined && this.lost === undefined) {
       const verdict = maxStartsVerdict({ maxStarts: this.options.maxStarts, started: this.started.length, left: plan.start.length });

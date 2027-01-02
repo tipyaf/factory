@@ -53,6 +53,55 @@ async function runOnMachine(loadedMs: number): Promise<Seen> {
   return seen;
 }
 
+interface Deferred {
+  /** The lines that say a start is deferred. */
+  readonly deferred: readonly string[];
+  /** When each child started, and when the run ended, in ms after the start of the run. */
+  readonly starts: readonly { readonly request: string; readonly at: number }[];
+  readonly end: number;
+  /** How many different times the clock showed when the run began to wait: one each second, unless it turns without rest. */
+  readonly waits: number;
+}
+
+/**
+ * A run on a loaded machine, two requests ready for `build`. Another command wrote a record of REQ-010, the better ranked
+ * one, a second ago: the run defers it for 59 s. REQ-011 ends `endsAt` ms after its start, and its end brings the requests
+ * `built` to their `pr` stage.
+ */
+async function runDeferred(endsAt: number, built: readonly string[]): Promise<Deferred> {
+  let seen: Deferred | undefined;
+  await withRunRepo(
+    async ({ root }) => {
+      const h: Harness = fakePorts(root, {
+        onSpawn: (child) => {
+          if (requestOf(child.call.argv) === "REQ-010") child.end({ exit: 0 }, () => toPr(root, "REQ-010"));
+        },
+        // The clock stands still until the child ended, so that the speed of this machine changes nothing.
+        onSleep: ({ children: [first], clock }) => {
+          if (first === undefined || first.call.endedAt !== undefined || clock.now < first.call.at + endsAt) return;
+          clock.now = first.call.at + endsAt;
+          first.end({ exit: 0 }, async () => {
+            for (const request of built) await toPr(root, request);
+          });
+        },
+      });
+      const start = h.clock.now;
+      await appendLine(root, STEPS, { ...stepLine("REQ-010", "schedule_resumed"), at: iso(start - 1000) });
+      const machine = () => Promise.resolve({ load: 30, cores: 12, memoryShort: true });
+      await runSchedule(root, h.options(), { ...h.ports, machine }, h.print);
+      seen = {
+        deferred: h.lines.filter((line) => line.startsWith("deferred ")),
+        starts: h.spawns.map((call) => ({ request: requestOf(call.argv), at: call.at - start })),
+        end: h.clock.now - start,
+        waits: new Set(h.sleeps.map((sleep) => sleep.at)).size,
+      };
+    },
+    { others: ["REQ-011"], ceiling: 2 },
+  );
+  if (seen === undefined) throw new Error("the run did not end");
+  return seen;
+}
+
 describe("REQ-086/S-2 a run on a machine", () => {
   it("REQ-086/S-2/AC-5 starts the second build only once the load is gone, while the first one still runs", async () => {
     const { starts, sideBySide } = await runOnMachine(90_000);
@@ -68,25 +117,20 @@ describe("REQ-086/S-2 a run on a machine", () => {
     expect(sideBySide).toBe(true);
   });
 
-  it("REQ-086/S-2/AC-3 starts the next ready build at once on a loaded machine when nothing runs and the better ranked one is deferred", async () => {
-    await withRunRepo(
-      async ({ root }) => {
-        const h: Harness = fakePorts(root, {
-          onSpawn: (child) => {
-            child.end({ exit: 0 }, () => toPr(root, requestOf(child.call.argv)));
-          },
-        });
-        const start = h.clock.now;
-        // Another command wrote a record of REQ-010 a second ago: the run defers it, so it puts no load on the machine.
-        await appendLine(root, STEPS, { ...stepLine("REQ-010", "schedule_resumed"), at: iso(start - 1000) });
-        const machine = () => Promise.resolve({ load: 30, cores: 12, memoryShort: true });
-        await runSchedule(root, h.options(), { ...h.ports, machine }, h.print);
-
-        expect(h.lines.filter((line) => line.startsWith("deferred REQ-010"))).toHaveLength(1);
-        expect(h.spawns.map((call) => ({ request: requestOf(call.argv), at: call.at - start }))[0]).toEqual({ request: "REQ-011", at: 0 });
-      },
-      { others: ["REQ-011"], ceiling: 2 },
-    );
+  it("REQ-086/S-2/AC-3 starts the next ready build at once on a loaded machine when nothing runs and the better ranked one is deferred, and says so once", async () => {
+    const line = "deferred REQ-010: written 1 s ago by another command";
+    const eleven = { request: "REQ-011", at: 0 };
+    // REQ-011 ends after the run read the world again (30 s), before the deferral is over (59 s).
+    const goesOn = await runDeferred(40_000, ["REQ-011"]);
+    expect({ deferred: goesOn.deferred, starts: goesOn.starts }).toEqual({ deferred: [line], starts: [eleven, { request: "REQ-010", at: 59_000 }] });
+    // Nothing is left to start once REQ-010 is at its `pr` stage too: the run ends without waiting for the end of the deferral.
+    const over = await runDeferred(40_000, ["REQ-011", "REQ-010"]);
+    expect({ deferred: over.deferred, starts: over.starts }).toEqual({ deferred: [line], starts: [eleven] });
+    expect(over.end).toBeLessThan(59_000);
+    // REQ-011 still runs when the deferral is over: the load holds REQ-010 back, and the run goes on waiting a second at a time.
+    const held = await runDeferred(60_000, ["REQ-011"]);
+    expect({ deferred: held.deferred, starts: held.starts.map((item) => item.request) }).toEqual({ deferred: [line], starts: ["REQ-011", "REQ-010"] });
+    expect(held.waits).toBeLessThan(100);
   });
 });
 
