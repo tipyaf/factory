@@ -50,8 +50,8 @@ function listsAfter(change: (root: string, named: readonly string[]) => Promise<
     await change(root, [discard, watcher]);
     const [linux, macos] = await Promise.all([listedByVitest(root, LINUX_CONFIG), listedByVitest(root, MACOS_CONFIG)]);
     const present = await integrationTestsOf(root);
-    const { tests, both = [] }: { readonly tests: readonly { readonly path: string }[]; readonly both?: readonly { readonly path: string }[] } = await computedOn(root);
-    const computed = [...tests, ...both].map(({ path }) => path);
+    const groups: { readonly tests: readonly { readonly path: string }[]; readonly both?: readonly { readonly path: string }[] } = await computedOn(root);
+    const computed = [...groups.tests, ...(groups.both ?? [])].map(({ path }) => path);
     const expected = [...new Set([...computed, ...present.filter((path) => TOP_OF_HOST.test(path))])].sort();
     return { linux, macos, present, expected, discard, watcher };
   });
