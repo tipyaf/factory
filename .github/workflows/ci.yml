@@ -8,8 +8,7 @@ name: CI
 # Together the parts run each command of `pnpm test:linux` once. The integration files that need macOS have their own
 # workflow, macos.yml ("macOS sandbox"), run by hand only (docs/bootstrap/04-user-needs.md P-27); their proof is made
 # locally before a merge of code, by `pnpm test:macos` or by a preflight that ran its whole list. Every integration
-# test file runs in one of the two workflows at least: the files for both systems, and the files at the top of a host
-# folder that do not need macOS, run in both.
+# test file is taken by one of the two workflows at least, some by both.
 # The full mutation run stays manual (`pnpm mutation`).
 # A pull request of documents onto main runs less (REQ-067, docs/kernel/code-quality.md): each part first asks .github/scripts/scope.sh,
 # which runs `fx check scope` with the kernel and the table of the base commit. A document that no test reads: the parts

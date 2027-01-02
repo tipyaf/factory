@@ -4,8 +4,7 @@ import base from "./vitest.integration.config.ts";
 
 /**
  * The integration tests of the macOS job: the files that need macOS and the files for both systems (scripts/test-platform.ts),
- * and the top-level files of the host folders: those that do not need macOS run on both platforms and keep their Seatbelt
- * assertions in darwin blocks. No file is named here: the computation is the only other way in.
+ * and every file at the top of the host folders. No file is named here: the computation is the only other way in.
  */
 export default defineConfig({
   test: {
