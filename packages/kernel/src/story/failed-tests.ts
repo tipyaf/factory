@@ -1,7 +1,10 @@
+import { posix } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import type { SecretRules } from "../check/secrets.ts";
+import { oneLine } from "../measure/claude-code-output.ts";
 import { holdsSecret, shownText } from "../measure/shown-texts.ts";
 import type { Problem } from "../spec/read.ts";
-import { ownWords } from "./green.ts";
+import { ownWords, type ProjectTexts } from "./green.ts";
 import type { TestFileResult } from "./red.ts";
 
 const NAMED_LIMIT = 10;
@@ -16,12 +19,27 @@ export interface FailedRun {
 /** The first line of a message of the runner. The whole of it is scanned before the other lines leave. */
 function shownMessage(message: string, rules: SecretRules): string {
   if (holdsSecret(message, rules)) return shownText(message, rules);
-  return shownText(message.split(/[\n\r\u2028\u2029]/).find((line) => line.trim() !== "") ?? "", rules);
+  // The first row that still has a text once it is shown: a row may hold only what a reader does not see.
+  for (const row of message.split(/[\n\r\u2028\u2029]/)) {
+    const shown = shownText(row, rules);
+    if (shown !== "") return shown;
+  }
+  return "";
+}
+
+/**
+ * The path of a file of the report. The whole value is one path, so it is not searched for absolute paths as a free text is:
+ * a relative one is shown whole, and of an absolute one the name of the file.
+ */
+function shownPath(file: string, rules: SecretRules): string {
+  if (holdsSecret(file, rules)) return shownText(file, rules);
+  const visible = stripVTControlCharacters(file).replace(/[\p{Cc}\p{Cf}]/gu, (character) => (/\s/.test(character) ? " " : ""));
+  return oneLine(posix.isAbsolute(visible) ? posix.basename(visible) : visible);
 }
 
 /** What refuses the check in one file: the statuses are those of `storyTestsPass` and `impactedTestsPass`. */
 function fileNames({ file, loadError, fileError, tests }: TestFileResult, impacted: boolean, rules: SecretRules): string[] {
-  const path = shownText(file, rules);
+  const path = shownPath(file, rules);
   const named: string[] = [];
   if (loadError !== undefined) named.push(`${path} could not load: ${shownMessage(loadError, rules)}`);
   if (fileError !== undefined) named.push(`${path} is reported as failed: ${shownMessage(fileError, rules)}`);
@@ -40,12 +58,14 @@ function fileNames({ file, loadError, fileError, tests }: TestFileResult, impact
  */
 export function failedTestNames({ results, problems, impacted }: FailedRun, rules: SecretRules): string[] {
   const failures = results.flatMap((result) => fileNames(result, impacted, rules));
+  const project: ProjectTexts = { name: (text) => shownText(text, rules), path: (text) => shownPath(text, rules) };
   const named =
     failures.length > 0
       ? failures
       : problems.flatMap((item) => {
           const words = ownWords(item);
-          return words === undefined ? [] : [shownText(words, rules)];
+          // Each text of the project is shown on its own, so that no cut and no secret takes the words of the kernel away.
+          return words === undefined ? [] : [words(project)];
         });
   return named.length <= NAMED_LIMIT ? named : [...named.slice(0, NAMED_LIMIT), `and ${String(named.length - NAMED_LIMIT)} more`];
 }
